@@ -4,6 +4,7 @@ import {
   usePrivy,
 } from '@privy-io/react-auth';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { STOCKS_ENABLED } from '../lib/arenaMode';
 import { Icon } from './Icon';
 
 interface AuthModalProps {
@@ -129,10 +130,10 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     if (busy) return;
     setError(null);
     onClose();
-    // Open Privy directly scoped to external Solana wallet connection
+    // Open Privy scoped to external wallets for enabled chains
     privyLogin({
       loginMethods: ['wallet'],
-      walletChainType: 'solana-only',
+      walletChainType: STOCKS_ENABLED ? 'ethereum-and-solana' : 'solana-only',
     });
   };
 

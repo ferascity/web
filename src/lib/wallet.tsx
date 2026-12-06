@@ -1,4 +1,4 @@
-import { usePrivy } from '@privy-io/react-auth';
+import { usePrivy, useWallets as useEvmWallets } from '@privy-io/react-auth';
 import {
   useCreateWallet,
   useSignMessage,
@@ -21,8 +21,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { createPublicClient, formatEther, http, parseAbi } from 'viem';
+import { base, baseSepolia } from 'viem/chains';
 import { AuthModal } from '../components/AuthModal';
+import { STOCKS_ENABLED, useArenaMode } from './arenaMode';
 import {
+  requestBasePositionTransaction,
+  requestBaseSettlementTransaction,
   requestPositionTransaction,
   requestSettlementTransaction,
   type SettlementKind,
@@ -35,7 +40,7 @@ import {
   toUsdcBaseUnits,
   type BetaSwapResult,
 } from './api/beta';
-import { CONFIG, EXPLORER_URL } from './config';
+import { BASE_EXPLORER_URL, CONFIG, EXPLORER_URL } from './config';
 import { shortAddress } from './format';
 import type { MarketPosition, PositionDraft, TransactionReceipt } from './types';
 
@@ -47,10 +52,14 @@ interface WalletContextValue {
   authenticated: boolean;
   walletLoading: boolean;
   address: string | null;
+  solanaAddress: string | null;
+  evmAddress: string | null;
   walletName: string | null;
   userLabel: string | null;
   solBalance: number;
   usdcBalance: number;
+  baseEthBalance: number;
+  baseUsdcBalance: number;
   balanceStatus: BalanceStatus;
   balanceRefreshing: boolean;
   balanceError: string | null;
@@ -101,9 +110,15 @@ interface WalletProviderProps {
   children: ReactNode;
 }
 
+const ERC20_BALANCE_ABI = parseAbi([
+  'function balanceOf(address owner) view returns (uint256)',
+]);
+
 export function WalletProvider({ children }: WalletProviderProps) {
+  const { isStocks } = useArenaMode();
   const { ready: privyReady, authenticated, user, logout } = usePrivy();
   const { wallets, ready: walletsReady } = useWallets();
+  const { wallets: evmWallets } = useEvmWallets();
   const { signTransaction } = useSignTransaction();
   const { signMessage: privySignMessage } = useSignMessage();
   const { createWallet: createSolanaWallet } = useCreateWallet();
@@ -144,9 +159,44 @@ export function WalletProvider({ children }: WalletProviderProps) {
     return null;
   }, [user]);
 
-  const address = solanaWallet?.address ?? linkedSolanaAddress ?? null;
-  const walletName =
-    solanaWallet?.standardWallet?.name ?? (linkedSolanaAddress ? 'Privy' : null);
+  const solanaAddress = solanaWallet?.address ?? linkedSolanaAddress ?? null;
+
+  const evmWallet =
+    evmWallets.find((w) => w.walletClientType === 'privy') ?? evmWallets[0] ?? null;
+
+  const linkedEvmAddress = useMemo(() => {
+    const accounts = user?.linkedAccounts ?? [];
+    for (const account of accounts) {
+      if (
+        account.type === 'wallet' &&
+        'chainType' in account &&
+        account.chainType === 'ethereum' &&
+        'address' in account &&
+        typeof account.address === 'string'
+      ) {
+        return account.address;
+      }
+    }
+    return null;
+  }, [user]);
+
+  const evmAddress = evmWallet?.address ?? linkedEvmAddress ?? null;
+  const address = isStocks ? evmAddress : solanaAddress;
+  const walletName = isStocks
+    ? evmWallet?.walletClientType ?? (evmAddress ? 'Privy Base' : null)
+    : solanaWallet?.standardWallet?.name ?? (linkedSolanaAddress ? 'Privy' : null);
+
+  const basePublicClient = useMemo(
+    () =>
+      createPublicClient({
+        chain: CONFIG.baseChainId === 8453 ? base : baseSepolia,
+        transport: http(CONFIG.baseRpcUrl),
+      }),
+    [],
+  );
+
+  const [baseEthBalance, setBaseEthBalance] = useState(0);
+  const [baseUsdcBalance, setBaseUsdcBalance] = useState(0);
 
   const [walletGrace, setWalletGrace] = useState(false);
   useEffect(() => {
@@ -184,7 +234,38 @@ export function WalletProvider({ children }: WalletProviderProps) {
   const [balanceNonce, setBalanceNonce] = useState(0);
 
   useEffect(() => {
-    if (!address) {
+    if (!STOCKS_ENABLED || !evmAddress) {
+      setBaseEthBalance(0);
+      setBaseUsdcBalance(0);
+      return;
+    }
+    let cancelled = false;
+    const loadBase = async () => {
+      try {
+        const [wei, rawUsdc] = await Promise.all([
+          basePublicClient.getBalance({ address: evmAddress as `0x${string}` }),
+          basePublicClient.readContract({
+            address: CONFIG.baseUsdcAddress as `0x${string}`,
+            abi: ERC20_BALANCE_ABI,
+            functionName: 'balanceOf',
+            args: [evmAddress as `0x${string}`],
+          }),
+        ]);
+        if (cancelled) return;
+        setBaseEthBalance(Number(formatEther(wei)));
+        setBaseUsdcBalance(Number((Number(rawUsdc) / 1_000_000).toFixed(2)));
+      } catch {
+        // Base RPC errors should not break Solana UI
+      }
+    };
+    void loadBase();
+    return () => {
+      cancelled = true;
+    };
+  }, [evmAddress, basePublicClient, balanceNonce]);
+
+  useEffect(() => {
+    if (!solanaAddress) {
       setSolBalance(0);
       setUsdcBalance(0);
       setBalanceStatus('idle');
@@ -194,8 +275,8 @@ export function WalletProvider({ children }: WalletProviderProps) {
     }
 
     let cancelled = false;
-    const owner = new PublicKey(address);
-    const cached = balanceCache.get(address);
+    const owner = new PublicKey(solanaAddress);
+    const cached = balanceCache.get(solanaAddress);
     if (cached) {
       setSolBalance(cached.sol);
       setUsdcBalance(cached.usdc);
@@ -225,7 +306,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
 
         const nextSol = lamports / LAMPORTS_PER_SOL;
         const nextUsdc = Number(usdc.toFixed(2));
-        balanceCache.set(address, { sol: nextSol, usdc: nextUsdc });
+        balanceCache.set(solanaAddress, { sol: nextSol, usdc: nextUsdc });
         setSolBalance(nextSol);
         setUsdcBalance(nextUsdc);
         setBalanceStatus('ready');
@@ -233,7 +314,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
       } catch (error) {
         if (cancelled) return;
         setBalanceRefreshing(false);
-        if (!balanceCache.has(address)) {
+        if (!balanceCache.has(solanaAddress)) {
           setBalanceStatus('error');
         }
         setBalanceError(
@@ -252,15 +333,15 @@ export function WalletProvider({ children }: WalletProviderProps) {
     setBalanceNonce((value) => value + 1);
   }, []);
 
-  // Automatically fund new wallets with 25 Test-USDC + 0.25 SOL on sign-in
+  // Automatically fund new Solana wallets with 25 Test-USDC + 0.25 SOL on sign-in
   // without requiring an invite code or manual claim signature.
   useEffect(() => {
-    if (!authenticated || !address) return;
-    if (autoGrantedWallets.has(address)) return;
-    autoGrantedWallets.add(address);
+    if (!authenticated || !solanaAddress) return;
+    if (autoGrantedWallets.has(solanaAddress)) return;
+    autoGrantedWallets.add(solanaAddress);
 
     let cancelled = false;
-    void requestAutoStarterGrant(address)
+    void requestAutoStarterGrant(solanaAddress)
       .then((result) => {
         if (!cancelled && result.status === 'CLAIMED') {
           setBalanceNonce((value) => value + 1);
@@ -268,31 +349,67 @@ export function WalletProvider({ children }: WalletProviderProps) {
       })
       .catch(() => {
         // Allow retry if the float or network was temporarily unavailable.
-        autoGrantedWallets.delete(address);
+        autoGrantedWallets.delete(solanaAddress);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [authenticated, address]);
+  }, [authenticated, solanaAddress]);
 
   const createWallet = useCallback(async () => {
     await createSolanaWallet();
     setBalanceNonce((value) => value + 1);
   }, [createSolanaWallet]);
 
+  const sendBaseTransactions = useCallback(
+    async (plan: { chainId: number; transactions: { to: string; data: string; value: string }[] }): Promise<TransactionReceipt> => {
+      if (!evmAddress || !evmWallet) {
+        throw new Error('Connect a Base wallet to continue.');
+      }
+      await evmWallet.switchChain(plan.chainId);
+      const provider = await evmWallet.getEthereumProvider();
+      let lastHash = '';
+      for (const step of plan.transactions) {
+        lastHash = (await provider.request({
+          method: 'eth_sendTransaction',
+          params: [{ from: evmAddress, to: step.to, data: step.data, value: step.value || '0x0' }],
+        })) as string;
+        await basePublicClient.waitForTransactionReceipt({ hash: lastHash as `0x${string}` });
+      }
+      setBalanceNonce((value) => value + 1);
+      return {
+        signature: lastHash || null,
+        explorerUrl: lastHash ? `${BASE_EXPLORER_URL}/tx/${lastHash}` : null,
+        cluster: plan.chainId === 8453 ? 'base' : 'base-sepolia',
+      };
+    },
+    [evmAddress, evmWallet, basePublicClient],
+  );
+
   const placePosition = useCallback(
     async (draft: PositionDraft): Promise<TransactionReceipt> => {
-      if (!address || !solanaWallet) {
+      if (isStocks) {
+        if (!evmAddress) throw new Error('Connect a Base wallet to take a position.');
+        try {
+          const plan = await requestBasePositionTransaction(draft, evmAddress);
+          return await sendBaseTransactions(plan);
+        } catch (error) {
+          const message = describeError(error, 'The Base position could not be placed.');
+          if (/reject|cancel|denied/i.test(message)) throw new Error('Signature request cancelled.');
+          throw new Error(message);
+        }
+      }
+      if (!solanaAddress || !solanaWallet) {
         throw new Error('Connect a Solana wallet to take a position.');
       }
 
       try {
-        const { instructions } = await requestPositionTransaction(draft, address);
+        const { instructions } = await requestPositionTransaction(draft, solanaAddress);
 
         const transaction = new Transaction();
         transaction.add(...instructions);
-        transaction.feePayer = new PublicKey(address);
+        transaction.feePayer = new PublicKey(solanaAddress);
 
         const latest = await connection.getLatestBlockhash('confirmed');
         transaction.recentBlockhash = latest.blockhash;
@@ -344,7 +461,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
         throw new Error(message);
       }
     },
-    [address, solanaWallet, connection, signTransaction],
+    [isStocks, evmAddress, sendBaseTransactions, solanaAddress, solanaWallet, connection, signTransaction],
   );
 
   const settlePosition = useCallback(
@@ -352,20 +469,30 @@ export function WalletProvider({ children }: WalletProviderProps) {
       position: MarketPosition,
       kind: SettlementKind,
     ): Promise<TransactionReceipt> => {
-      if (!address || !solanaWallet) {
+      if (isStocks) {
+        try {
+          const plan = await requestBaseSettlementTransaction(position.id, kind);
+          return await sendBaseTransactions(plan);
+        } catch (error) {
+          const message = describeError(error, `The Base ${kind} could not be completed.`);
+          if (/reject|cancel|denied/i.test(message)) throw new Error('Signature request cancelled.');
+          throw new Error(message);
+        }
+      }
+      if (!solanaAddress || !solanaWallet) {
         throw new Error('Connect a Solana wallet to settle a position.');
       }
 
       try {
         const { instructions } = await requestSettlementTransaction(
           position.id,
-          address,
+          solanaAddress,
           kind,
         );
 
         const transaction = new Transaction();
         transaction.add(...instructions);
-        transaction.feePayer = new PublicKey(address);
+        transaction.feePayer = new PublicKey(solanaAddress);
 
         const latest = await connection.getLatestBlockhash('confirmed');
         transaction.recentBlockhash = latest.blockhash;
@@ -417,7 +544,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
         throw new Error(message);
       }
     },
-    [address, solanaWallet, connection, signTransaction],
+    [isStocks, sendBaseTransactions, solanaAddress, solanaWallet, connection, signTransaction],
   );
 
   const requestDevnetSol = useCallback(async (): Promise<string> => {
@@ -555,10 +682,14 @@ export function WalletProvider({ children }: WalletProviderProps) {
     authenticated,
     walletLoading,
     address,
+    solanaAddress,
+    evmAddress,
     walletName,
     userLabel,
-    solBalance,
-    usdcBalance,
+    solBalance: isStocks ? baseEthBalance : solBalance,
+    usdcBalance: isStocks ? baseUsdcBalance : usdcBalance,
+    baseEthBalance,
+    baseUsdcBalance,
     balanceStatus,
     balanceRefreshing,
     balanceError,

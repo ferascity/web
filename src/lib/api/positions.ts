@@ -310,3 +310,62 @@ export async function requestSettlementTransaction(
     ],
   };
 }
+
+export interface BaseCalldataStep {
+  to: string;
+  data: string;
+  value: string;
+  description: string;
+}
+
+export interface BaseTransactionPlan {
+  chain: 'BASE';
+  chainId: number;
+  correlationId: string;
+  contractAddress: string;
+  usdcAddress?: string;
+  transactions: BaseCalldataStep[];
+}
+
+export async function requestBasePositionTransaction(
+  draft: PositionDraft,
+  owner: string,
+): Promise<BaseTransactionPlan> {
+  const response = await fetch(`${CONFIG.marketApiUrl}/v1/positions/transaction`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chain: 'BASE',
+      matchId: draft.matchId,
+      outcome: draft.outcome,
+      stakeUsdc: draft.stakeUsdc,
+      owner,
+      clientNonce: Date.now(),
+    }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body?.error || `Base market API error (${response.status}).`);
+  }
+  return (await response.json()) as BaseTransactionPlan;
+}
+
+export async function requestBaseSettlementTransaction(
+  positionId: string,
+  kind: SettlementKind,
+): Promise<BaseTransactionPlan> {
+  const response = await fetch(`${CONFIG.marketApiUrl}/v1/positions/settlement/transaction`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chain: 'BASE',
+      positionId,
+      kind: kind === 'refund' ? 'REFUND' : 'CLAIM',
+    }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body?.error || `Base settlement API error (${response.status}).`);
+  }
+  return (await response.json()) as BaseTransactionPlan;
+}

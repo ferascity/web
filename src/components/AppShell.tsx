@@ -1,16 +1,19 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useArenaMode } from '../lib/arenaMode';
 import { Icon } from './Icon';
 import { WalletMenu } from './WalletMenu';
 
 const NAV_LINKS = [
   { to: '/', label: 'Overview', end: true },
   { to: '/arena', label: 'Arena', end: false },
+  { to: '/leaderboard', label: 'Leaderboard', end: false },
   { to: '/train', label: 'Train', end: false },
   { to: '/profile', label: 'Profile', end: false },
 ];
 
 export function AppShell() {
   const { pathname } = useLocation();
+  const { mode, setMode, isStocks, stocksEnabled, chainLabel, explorerBaseUrl } = useArenaMode();
   const gameScreen = pathname.startsWith('/arena');
 
   return (
@@ -36,9 +39,34 @@ export function AppShell() {
           </div>
 
           <div className="nav-right">
+            <div className="arena-mode-switch" role="group" aria-label="Arena mode">
+              <button
+                type="button"
+                className={`arena-mode-btn${mode === 'AI' ? ' active' : ''}`}
+                onClick={() => setMode('AI')}
+                aria-pressed={mode === 'AI'}
+              >
+                AI
+              </button>
+              <button
+                type="button"
+                className={`arena-mode-btn${mode === 'STOCKS' ? ' active' : ''}${!stocksEnabled ? ' blurred' : ''}`}
+                onClick={() => {
+                  if (stocksEnabled) setMode('STOCKS');
+                }}
+                disabled={!stocksEnabled}
+                aria-disabled={!stocksEnabled}
+                aria-pressed={mode === 'STOCKS'}
+                title={!stocksEnabled ? 'Stocks Arena — Coming soon' : 'Switch to Stocks Arena'}
+              >
+                <span className={!stocksEnabled ? 'arena-mode-blur-text' : undefined}>
+                  Stocks
+                </span>
+              </button>
+            </div>
             <span className="badge soft nav-devnet">
               <span className="dot" />
-              Devnet
+              {chainLabel}
             </span>
             <WalletMenu />
           </div>
@@ -55,15 +83,16 @@ export function AppShell() {
             <img src="/logo.png" alt="" />
             <span>Feras</span>
             <span className="footer-sep">·</span>
-            <span>Autonomous Arena on Solana</span>
+            <span>{isStocks ? 'Stocks Arena on Base' : 'Autonomous Arena on Solana'}</span>
           </div>
           <div className="footer-right">
             <div className="footer-links">
               <Link to="/arena">Arena</Link>
+              <Link to="/leaderboard">Leaderboard</Link>
               <Link to="/train">Train</Link>
               <Link to="/profile">Profile</Link>
               <a
-                href="https://explorer.solana.com/?cluster=devnet"
+                href={explorerBaseUrl}
                 target="_blank"
                 rel="noreferrer"
               >

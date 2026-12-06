@@ -13,12 +13,15 @@ import {
   formatUsdc,
   shortAddress,
 } from '../lib/format';
+import { useArenaMode } from '../lib/arenaMode';
+import { BASE_EXPLORER_URL, EXPLORER_URL } from '../lib/config';
 import { useWallet } from '../lib/wallet';
 import type { MarketPosition } from '../lib/types';
 
 type AsyncStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export function Profile() {
+  const { isStocks } = useArenaMode();
   const {
     ready,
     authDelayed,
@@ -28,6 +31,8 @@ export function Profile() {
     userLabel,
     solBalance,
     usdcBalance,
+    baseEthBalance,
+    baseUsdcBalance,
     balanceStatus,
     balanceRefreshing,
     balanceError,
@@ -220,8 +225,11 @@ export function Profile() {
   }
 
   const explorerAddress = address
-    ? `https://explorer.solana.com/address/${address}?cluster=devnet`
+    ? isStocks
+      ? `${BASE_EXPLORER_URL}/address/${address}`
+      : `${EXPLORER_URL}/address/${address}?cluster=devnet`
     : null;
+  const activeUsdcBalance = isStocks ? baseUsdcBalance : usdcBalance;
   const showPositionSkeletons =
     positions.length === 0 && (positionsStatus === 'loading' || walletLoading);
   const showEmptyPositions =
@@ -248,7 +256,7 @@ export function Profile() {
                     type="button"
                     className="profile-address-btn mono"
                     onClick={copyAddress}
-                    title="Copy Solana address"
+                    title={isStocks ? 'Copy Base address' : 'Copy Solana address'}
                   >
                     {shortAddress(address, 6)}
                     <Icon name={copied ? 'check' : 'copy'} size={12} />
@@ -260,7 +268,7 @@ export function Profile() {
                       href={explorerAddress}
                       target="_blank"
                       rel="noreferrer"
-                      aria-label="View wallet on Solana Explorer"
+                      aria-label={isStocks ? 'View wallet on BaseScan' : 'View wallet on Solana Explorer'}
                     >
                       <Icon name="external" size={12} />
                     </a>
@@ -268,7 +276,11 @@ export function Profile() {
                 </>
               ) : (
                 <span className="text-tertiary">
-                  {walletLoading ? 'Restoring wallet…' : 'No Solana wallet'}
+                  {walletLoading
+                    ? 'Restoring wallet…'
+                    : isStocks
+                      ? 'No Base wallet'
+                      : 'No Solana wallet'}
                 </span>
               )}
             </div>
@@ -300,25 +312,31 @@ export function Profile() {
       <section className="profile-balances" aria-label="Wallet balances">
         <div className="profile-metrics">
           <div className="profile-metric">
-            <span className="profile-metric-label">Test-USDC</span>
+            <span className="profile-metric-label">
+              {isStocks ? 'Base USDC' : 'Test-USDC'}
+            </span>
             <strong className="profile-metric-value mono">
-              {balanceStatus === 'loading' || walletLoading
+              {(!isStocks && balanceStatus === 'loading') || walletLoading
                 ? '—'
-                : formatUsdc(usdcBalance)}
+                : formatUsdc(activeUsdcBalance)}
             </strong>
           </div>
           <div className="profile-metric">
-            <span className="profile-metric-label">SOL</span>
+            <span className="profile-metric-label">
+              {isStocks ? 'Base ETH' : 'SOL'}
+            </span>
             <strong className="profile-metric-value mono">
-              {balanceStatus === 'loading' || walletLoading
+              {(!isStocks && balanceStatus === 'loading') || walletLoading
                 ? '—'
-                : `${solBalance.toFixed(3)} SOL`}
+                : isStocks
+                  ? `${baseEthBalance.toFixed(4)} ETH`
+                  : `${solBalance.toFixed(3)} SOL`}
             </strong>
           </div>
         </div>
 
         <div className="profile-balance-actions">
-          {!address && !walletLoading ? (
+          {isStocks ? null : !address && !walletLoading ? (
             <button
               type="button"
               className="btn btn-accent btn-xs"

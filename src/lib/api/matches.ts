@@ -1,8 +1,11 @@
 import { Connection, PublicKey } from '@solana/web3.js';
+import { STOCKS_ENABLED } from '../arenaMode';
 import { CONFIG } from '../config';
 import type {
   Agent,
   GameReplay,
+  LeaderboardEntry,
+  LeaderboardResponse,
   MarketOutcome,
   Match,
   MatchCategory,
@@ -261,6 +264,11 @@ function normalizeReplay(value: unknown, id: string): GameReplay {
             isCheck: move.isCheck === true,
             isCheckmate: move.isCheckmate === true,
             winProbabilityWhite: numberValue(move.winProbabilityWhite, 0.5),
+            reasoning: typeof move.reasoning === 'string' && move.reasoning.trim() ? move.reasoning.trim() : null,
+            illegalAttempts:
+              typeof move.illegalAttempts === 'number' && Number.isFinite(move.illegalAttempts)
+                ? move.illegalAttempts
+                : undefined,
           },
         ];
       });
@@ -387,21 +395,21 @@ export function sortMatches(matches: Match[]): Match[] {
 }
 
 const matchesListCache = new Map<string, MatchesResult>();
-function cacheKeyForMatches(status?: MatchStatus, limit?: number): string {
-  return `${status ?? 'ALL'}:${limit ?? 0}`;
+function cacheKeyForMatches(status?: MatchStatus, limit?: number, mode?: 'AI' | 'STOCKS'): string {
+  return `${mode ?? 'AI'}:${status ?? 'ALL'}:${limit ?? 0}`;
 }
 
 export function getCachedMatches(
   status?: MatchStatus,
   limit?: number,
+  mode?: 'AI' | 'STOCKS',
 ): MatchesResult | null {
-  const exact = matchesListCache.get(cacheKeyForMatches(status, limit));
+  const exact = matchesListCache.get(cacheKeyForMatches(status, limit, mode));
   if (exact) return exact;
-  // If a larger unrestricted list was already loaded (e.g., on Arena), reuse a
-  // slice of it immediately so Overview renders without a loading flash.
+  const prefix = `${mode ?? 'AI'}:ALL:`;
   if (!status && limit && limit > 0) {
     for (const [key, entry] of matchesListCache.entries()) {
-      if (key.startsWith('ALL:') && entry.matches.length >= limit) {
+      if (key.startsWith(prefix) && entry.matches.length >= limit) {
         return {
           ...entry,
           matches: entry.matches.slice(0, limit),
@@ -418,11 +426,12 @@ export function getCachedMatches(
  */
 export async function loadMatches(
   status?: MatchStatus,
-  { limit }: { limit?: number } = {},
+  { limit, mode }: { limit?: number; mode?: 'AI' | 'STOCKS' } = {},
 ): Promise<MatchesResult> {
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (limit && limit > 0) params.set('limit', String(Math.trunc(limit)));
+  if (STOCKS_ENABLED && mode) params.set('mode', mode);
   const query = params.size > 0 ? `?${params.toString()}` : '';
   try {
     const rawMatches = await request(`/v1/matches${query}`);
@@ -432,7 +441,7 @@ export async function loadMatches(
       source: 'live',
       error: null,
     };
-    matchesListCache.set(cacheKeyForMatches(status, limit), result);
+    matchesListCache.set(cacheKeyForMatches(status, limit, mode), result);
     return result;
   } catch (error) {
     return {
@@ -556,6 +565,14 @@ export function subscribeMatchEvents(
           isCheck: san.includes('+') || san.includes('#'),
           isCheckmate: san.includes('#'),
           winProbabilityWhite,
+          reasoning:
+            typeof payload.reasoning === 'string' && payload.reasoning.trim()
+              ? payload.reasoning.trim()
+              : null,
+          illegalAttempts:
+            typeof payload.illegalAttempts === 'number' && Number.isFinite(payload.illegalAttempts)
+              ? payload.illegalAttempts
+              : undefined,
         },
       });
     } catch {
@@ -601,4 +618,60 @@ export function subscribeMatchEvents(
   return () => {
     source.close();
   };
+}
+
+let leaderboardCache: LeaderboardResponse | null = null;
+
+export function getCachedLeaderboard(): LeaderboardResponse | null {
+  return leaderboardCache;
+}
+
+function normalizeLeaderboardEntry(value: unknown): LeaderboardEntry | null {
+  if (!isRecord(value)) return null;
+  const id = stringValue(value.id, '');
+  if (!id) return null;
+  return {
+    id,
+    name: stringValue(value.name, id),
+    handle: stringValue(value.handle, id),
+    provider: stringValue(value.provider, 'stockfish'),
+    model: stringValue(value.model, 'Stockfish'),
+    opening: stringValue(value.opening, 'Playbook'),
+    active: value.active !== false,
+    elo: numberValue(value.elo, 1500),
+    peakElo: numberValue(value.peakElo, 1500),
+    matches: numberValue(value.matches, 0),
+    wins: numberValue(value.wins, 0),
+    draws: numberValue(value.draws, 0),
+    losses: numberValue(value.losses, 0),
+    winRate: numberValue(value.winRate, 0),
+    totalPlies: numberValue(value.totalPlies, 0),
+    illegalMoveAttempts: numberValue(value.illegalMoveAttempts, 0),
+    lessonsLearned: numberValue(value.lessonsLearned, 0),
+    lastPlayedAt: typeof value.lastPlayedAt === 'string' ? value.lastPlayedAt : null,
+  };
+}
+
+export async function loadLeaderboard(): Promise<LeaderboardResponse> {
+  const response = await fetch(`${CONFIG.marketApiUrl}/v1/leaderboard`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Leaderboard unavailable (${response.status})`);
+  }
+  const raw = (await response.json()) as unknown;
+  if (!isRecord(raw)) {
+    throw new Error('Unexpected leaderboard payload');
+  }
+  const models = Array.isArray(raw.models)
+    ? raw.models.map(normalizeLeaderboardEntry).filter((item): item is LeaderboardEntry => item !== null)
+    : [];
+  const parsed: LeaderboardResponse = {
+    updatedAt: stringValue(raw.updatedAt, new Date().toISOString()),
+    totalMatches: numberValue(raw.totalMatches, 0),
+    models,
+  };
+  leaderboardCache = parsed;
+  return parsed;
 }

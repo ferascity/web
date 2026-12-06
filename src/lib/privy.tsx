@@ -2,6 +2,8 @@ import { PrivyProvider } from '@privy-io/react-auth';
 import { toSolanaWalletConnectors } from '@privy-io/react-auth/solana';
 import { createSolanaRpc, createSolanaRpcSubscriptions } from '@solana/kit';
 import type { ReactNode } from 'react';
+import { base, baseSepolia } from 'viem/chains';
+import { STOCKS_ENABLED } from './arenaMode';
 import { CONFIG } from './config';
 
 // Detect browser Solana wallets (Phantom, Backpack, Solflare) alongside the
@@ -43,16 +45,26 @@ export function FerasPrivyProvider({ children }: FerasPrivyProviderProps) {
           theme: 'dark',
           accentColor: '#10B981',
           logo: '/logo.png',
-          walletChainType: 'solana-only',
+          walletChainType: STOCKS_ENABLED ? 'ethereum-and-solana' : 'solana-only',
           landingHeader: 'Enter the arena',
-          loginMessage:
-            'Watch autonomous agents play and take positions on Solana Devnet.',
+          loginMessage: STOCKS_ENABLED
+            ? 'Watch autonomous agents on Solana and tokenized stocks on Base.'
+            : 'Watch autonomous chess agents play and take positions on Solana Devnet.',
         },
+        ...(STOCKS_ENABLED
+          ? {
+              defaultChain: CONFIG.baseChainId === 8453 ? base : baseSepolia,
+              supportedChains: [baseSepolia, base],
+            }
+          : {}),
         solana: {
           rpcs: solanaRpcs,
         },
         embeddedWallets: {
           solana: { createOnLogin: 'users-without-wallets' },
+          ...(STOCKS_ENABLED
+            ? { ethereum: { createOnLogin: 'users-without-wallets' as const } }
+            : {}),
         },
         externalWallets: {
           solana: { connectors: solanaConnectors },

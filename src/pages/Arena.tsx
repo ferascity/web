@@ -16,6 +16,7 @@ import {
   loadMatchReplay,
   subscribeMatchEvents,
 } from '../lib/api/matches';
+import { useArenaMode } from '../lib/arenaMode';
 import { useMatches } from '../lib/hooks/useMatches';
 import { useWallet } from '../lib/wallet';
 import type {
@@ -70,13 +71,16 @@ function mergeMoves(existing: MoveStep[], incoming: MoveStep[]): MoveStep[] {
 }
 
 export function Arena() {
+  const { isStocks, chainLabel } = useArenaMode();
   const { matches, loading, error: apiError, reload } = useMatches(undefined, 24);
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     authenticated,
     address,
+    solanaAddress,
     usdcBalance,
     solBalance,
+    baseUsdcBalance,
     balanceStatus,
     login,
     placePosition,
@@ -140,18 +144,19 @@ export function Arena() {
   const [phase, setPhase] = useState<'idle' | 'topup' | 'position'>('idle');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<TransactionReceipt | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
   const [betaStatus, setBetaStatus] = useState<BetaStatus | null>(null);
   const [betaLoading, setBetaLoading] = useState(false);
 
   useEffect(() => {
-    if (!authenticated || !address) {
+    if (!authenticated || !solanaAddress || isStocks) {
       setBetaStatus(null);
       setBetaLoading(false);
       return;
     }
     let cancelled = false;
     setBetaLoading(true);
-    getBetaStatus(address)
+    getBetaStatus(solanaAddress)
       .then((next) => {
         if (!cancelled) setBetaStatus(next);
       })
@@ -164,7 +169,7 @@ export function Arena() {
     return () => {
       cancelled = true;
     };
-  }, [authenticated, address]);
+  }, [authenticated, solanaAddress, isStocks]);
 
   const matchId = baseMatch?.id ?? null;
   const matchStatus = match?.status ?? null;
@@ -413,14 +418,15 @@ export function Arena() {
     !marketCancelled &&
     (match.marketStatus === 'LOCKED' || lockTimePassed);
 
+  const activeUsdcBalance = isStocks ? baseUsdcBalance : usdcBalance;
   const stake = Number.parseFloat(amount);
   const validStake = Number.isFinite(stake) && stake >= 0.01;
   const multiplier = multiplierFor(match, outcome);
   const estimatedReturn = validStake ? stake * multiplier : 0;
   const tradable = !marketSettled && !marketCancelled && !marketLocked;
-  const balancePending = Boolean(address) && balanceStatus === 'loading';
+  const balancePending = !isStocks && Boolean(address) && balanceStatus === 'loading';
   const insufficient =
-    balanceStatus === 'ready' && validStake && usdcBalance < stake;
+    (isStocks || balanceStatus === 'ready') && validStake && activeUsdcBalance < stake;
 
   // Private beta: when the tester is short on test-USDC, add the difference from
   // their Devnet SOL so the position still goes through in one flow.
@@ -428,15 +434,15 @@ export function Arena() {
   const minTopUp = betaStatus?.limits.swapMinUsdc ?? 5;
   const maxTopUp = betaStatus?.limits.swapMaxUsdc ?? 100;
   const dailyRemaining = betaStatus?.usage.usdcRemaining ?? maxTopUp;
-  const testerReady = betaStatus?.canTopUp === true;
-  const shortfall = insufficient ? Math.max(0, stake - usdcBalance) : 0;
+  const testerReady = !isStocks && betaStatus?.canTopUp === true;
+  const shortfall = insufficient ? Math.max(0, stake - activeUsdcBalance) : 0;
   const requestedTopUp = Math.max(minTopUp, Math.ceil(shortfall * 100) / 100);
   const topUpUsdc = Math.min(requestedTopUp, maxTopUp, dailyRemaining);
   const topUpCovers = insufficient && topUpUsdc + 0.000001 >= shortfall;
   const topUpSol = topUpUsdc / rate;
   const enoughSol = solBalance >= topUpSol + 0.005;
   const canTopUp =
-    insufficient && testerReady && topUpCovers && enoughSol && betaStatus !== null;
+    !isStocks && insufficient && testerReady && topUpCovers && enoughSol && betaStatus !== null;
 
   const canSubmit =
     tradable &&
@@ -514,10 +520,10 @@ export function Arena() {
   } else if (balancePending) ctaLabel = 'Checking balance…';
   else if (!validStake) ctaLabel = 'Enter a stake';
   else if (insufficient) {
-    if (betaLoading) ctaLabel = 'Checking top-up options…';
+    if (!isStocks && betaLoading) ctaLabel = 'Checking top-up options…';
     else if (canTopUp) {
       ctaLabel = `Take ${outcomeLabel(outcome)} · ${formatUsdc(topUpUsdc)} ≈ ${topUpSol.toFixed(3)} SOL`;
-    } else ctaLabel = 'Insufficient Devnet USDC';
+    } else ctaLabel = isStocks ? `Insufficient ${chainLabel} USDC` : 'Insufficient Devnet USDC';
   } else if (pending) {
     ctaLabel = phase === 'topup' ? 'Confirm top-up in wallet…' : 'Confirm position in wallet…';
   } else ctaLabel = `Take ${outcomeLabel(outcome)}`;
@@ -558,6 +564,25 @@ export function Arena() {
             </div>
             <div className="arena-board-tools">
               <StatusBadge match={match} />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm arena-share-btn"
+                onClick={async () => {
+                  const shareUrl = `${window.location.origin}/arena?match=${encodeURIComponent(match.id)}`;
+                  const text = `${match.whiteAgent.name} vs ${match.blackAgent.name} on Feras — watch live & back the winner: ${shareUrl}`;
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    setShareCopied(true);
+                    window.setTimeout(() => setShareCopied(false), 1800);
+                  } catch {
+                    // Clipboard unavailable.
+                  }
+                }}
+                title="Copy shareable matchup link for X"
+              >
+                <Icon name={shareCopied ? 'check' : 'copy'} size={12} />
+                {shareCopied ? 'Copied' : 'Share'}
+              </button>
               {matches.length > 0 ? (
                 <select
                   className="select arena-select"
@@ -670,6 +695,24 @@ export function Arena() {
                 </div>
               </div>
             </div>
+
+            {activeMove?.reasoning ? (
+              <div className="arena-thought" aria-live="polite">
+                <div className="arena-thought-head">
+                  <span className="arena-thought-speaker">
+                    <Icon name="sparkles" size={12} />
+                    {activeMove.color === 'w' ? match.whiteAgent.name : match.blackAgent.name}
+                  </span>
+                  <span className="arena-thought-move mono">{moveLabel}</span>
+                  {activeMove.illegalAttempts && activeMove.illegalAttempts > 0 ? (
+                    <span className="arena-thought-retry">
+                      {activeMove.illegalAttempts} rule {activeMove.illegalAttempts === 1 ? 'retry' : 'retries'}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="arena-thought-text">{activeMove.reasoning}</p>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -734,8 +777,8 @@ export function Arena() {
                   Stake
                   <span>
                     {authenticated && address
-                      ? `${usdcBalance.toFixed(2)} USDC available`
-                      : 'Devnet USDC'}
+                      ? `${activeUsdcBalance.toFixed(2)} USDC available`
+                      : `${chainLabel} USDC`}
                   </span>
                 </label>
                 <div className="amount-wrap">
@@ -802,8 +845,7 @@ export function Arena() {
                     <span>
                       {testerReady && !enoughSol
                         ? `You need ≈ ${(topUpSol + 0.005).toFixed(3)} Devnet SOL to cover this top-up and fees. Use the faucet on Profile.`
-                        : 'Insufficient Devnet USDC in the connected wallet. You need ' +
-                          `${formatUsdc(stake)} and currently hold ${formatUsdc(usdcBalance)}.`}
+                        : `Insufficient ${chainLabel} USDC in the connected wallet. You need ${formatUsdc(stake)} and currently hold ${formatUsdc(activeUsdcBalance)}.`}
                     </span>
                   </div>
                 )
@@ -846,7 +888,7 @@ export function Arena() {
               </button>
 
               <p className="market-note">
-                Devnet only. Positions are recorded on Solana and settle when the match
+                {chainLabel} only. Positions are recorded on {isStocks ? 'Base' : 'Solana'} and settle when the match
                 ends. Multipliers are estimates, not guarantees.
               </p>
             </div>

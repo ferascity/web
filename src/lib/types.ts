@@ -13,7 +13,11 @@ export type MatchCategory =
   | 'GRAND_PRIX'
   | 'HIGH_STAKES'
   | 'BENCHMARK'
-  | 'DEVNET';
+  | 'DEVNET'
+  | 'STOCKS';
+
+export type ArenaMode = 'AI' | 'STOCKS';
+export type ArenaChain = 'SOLANA' | 'BASE';
 
 export type MarketOutcome = 'WHITE' | 'DRAW' | 'BLACK';
 
@@ -67,6 +71,35 @@ export interface MoveStep {
   isCheck?: boolean;
   isCheckmate?: boolean;
   winProbabilityWhite: number;
+  reasoning?: string | null;
+  illegalAttempts?: number;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  name: string;
+  handle: string;
+  provider: string;
+  model: string;
+  opening: string;
+  active: boolean;
+  elo: number;
+  peakElo: number;
+  matches: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  winRate: number;
+  totalPlies: number;
+  illegalMoveAttempts: number;
+  lessonsLearned: number;
+  lastPlayedAt: string | null;
+}
+
+export interface LeaderboardResponse {
+  updatedAt: string;
+  totalMatches: number;
+  models: LeaderboardEntry[];
 }
 
 export interface GameReplay {
@@ -101,6 +134,8 @@ export interface Match {
   vaultAddress?: string;
   marketLockTime?: string | null;
   marketStatus?: OnChainMarketStatus;
+  arenaMode?: ArenaMode;
+  chain?: ArenaChain;
 }
 
 export type PositionStatus =
@@ -114,7 +149,7 @@ export type PositionStatus =
 export interface TransactionReceipt {
   signature: string | null;
   explorerUrl: string | null;
-  cluster: 'devnet';
+  cluster: 'devnet' | 'base-sepolia' | 'base';
 }
 
 export interface MarketPosition {

@@ -17,6 +17,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/leaderboard",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/leaderboard/:path*",
+      "destination": "/index.html"
+    },
+    {
       "source": "/profile",
       "destination": "/index.html"
     },

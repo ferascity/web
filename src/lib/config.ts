@@ -25,6 +25,20 @@ export const CONFIG = {
   appStoreUrl: env.VITE_APP_STORE_URL?.trim() || '',
   playStoreUrl: env.VITE_PLAY_STORE_URL?.trim() || '',
   cluster: 'devnet' as const,
+  baseChainId: Number(env.VITE_BASE_CHAIN_ID || 84532),
+  baseRpcUrl:
+    env.VITE_BASE_RPC_URL?.trim() ||
+    (Number(env.VITE_BASE_CHAIN_ID || 84532) === 8453
+      ? 'https://mainnet.base.org'
+      : 'https://sepolia.base.org'),
+  baseMarketAddress: env.VITE_FERAS_BASE_MARKET_ADDRESS?.trim() || '',
+  baseUsdcAddress:
+    env.VITE_BASE_USDC_ADDRESS?.trim() ||
+    (Number(env.VITE_BASE_CHAIN_ID || 84532) === 8453
+      ? '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
+      : '0x036CbD53842c5426634e7929541eC2318f3dCF7e'),
 };
 
 export const EXPLORER_URL = 'https://explorer.solana.com';
+export const BASE_EXPLORER_URL =
+  CONFIG.baseChainId === 8453 ? 'https://basescan.org' : 'https://sepolia.basescan.org';

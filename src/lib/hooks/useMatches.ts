@@ -4,6 +4,7 @@ import {
   loadMatches,
   type MatchesResult,
 } from '../api/matches';
+import { useArenaMode } from '../arenaMode';
 import type { MatchStatus } from '../types';
 
 interface MatchesState extends MatchesResult {
@@ -11,8 +12,9 @@ interface MatchesState extends MatchesResult {
 }
 
 export function useMatches(status?: MatchStatus, limit = 40, pollIntervalMs = 8_000) {
+  const { mode } = useArenaMode();
   const [state, setState] = useState<MatchesState>(() => {
-    const cached = getCachedMatches(status, limit);
+    const cached = getCachedMatches(status, limit, mode);
     if (cached && cached.matches.length > 0) {
       return { ...cached, loading: false };
     }
@@ -28,16 +30,15 @@ export function useMatches(status?: MatchStatus, limit = 40, pollIntervalMs = 8_
   useEffect(() => {
     let cancelled = false;
     setState((previous) => {
-      if (previous.matches.length > 0) return previous;
-      const cached = getCachedMatches(status, limit);
+      const cached = getCachedMatches(status, limit, mode);
       if (cached && cached.matches.length > 0) {
         return { ...cached, loading: false };
       }
-      return { ...previous, loading: true };
+      return { ...previous, matches: [], loading: true };
     });
 
     const fetchOnce = () => {
-      loadMatches(status, { limit })
+      loadMatches(status, { limit, mode })
         .then((result) => {
           if (cancelled) return;
           setState((previous) => ({
@@ -83,7 +84,7 @@ export function useMatches(status?: MatchStatus, limit = 40, pollIntervalMs = 8_
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [status, limit, pollIntervalMs, nonce]);
+  }, [status, limit, mode, pollIntervalMs, nonce]);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
 

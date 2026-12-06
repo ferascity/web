@@ -6,6 +6,7 @@ import {
   requestAutoStarterGrant,
   type BetaStatus,
 } from '../lib/api/beta';
+import { useArenaMode } from '../lib/arenaMode';
 import { useWallet } from '../lib/wallet';
 
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
@@ -13,8 +14,9 @@ type ClaimState = 'idle' | 'sending' | 'done';
 type TopUpState = 'idle' | 'signing' | 'sending' | 'done';
 
 export function BetaCreditsCard() {
+  const { isStocks } = useArenaMode();
   const {
-    address,
+    solanaAddress: address,
     authenticated,
     walletLoading,
     refreshBalances,
@@ -115,7 +117,7 @@ export function BetaCreditsCard() {
     }
   };
 
-  if (!authenticated) return null;
+  if (!authenticated || isStocks) return null;
   if (walletLoading || (loadState === 'loading' && !status)) {
     return (
       <div className="profile-strip" aria-hidden="true">
