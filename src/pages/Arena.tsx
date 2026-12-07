@@ -12,15 +12,27 @@ import {
 } from '../lib/format';
 import { getBetaStatus, type BetaStatus } from '../lib/api/beta';
 import {
+  invalidateMarketCache,
   loadMatch,
   loadMatchReplay,
   subscribeMatchEvents,
 } from '../lib/api/matches';
+import {
+  getCachedPositions,
+  getPositions,
+  type SettlementKind,
+} from '../lib/api/positions';
 import { useArenaMode } from '../lib/arenaMode';
 import { useMatches } from '../lib/hooks/useMatches';
+import {
+  getOutcomeOdds,
+  getPoolBreakdown,
+  quoteParimutuelBet,
+} from '../lib/odds';
 import { useWallet } from '../lib/wallet';
 import type {
   MarketOutcome,
+  MarketPosition,
   Match,
   MoveStep,
   PositionDraft,
@@ -29,15 +41,15 @@ import type {
 
 const QUICK_AMOUNTS = [1, 5, 10, 25];
 
-function multiplierFor(match: Match, outcome: MarketOutcome): number {
-  if (outcome === 'WHITE') return match.marketEstimates.whiteMultiplier;
-  if (outcome === 'BLACK') return match.marketEstimates.blackMultiplier;
-  return match.marketEstimates.drawMultiplier;
-}
-
 function outcomeLabel(outcome: MarketOutcome): string {
   if (outcome === 'WHITE') return 'White';
   if (outcome === 'BLACK') return 'Black';
+  return 'Draw';
+}
+
+function outcomeShortName(match: Match, outcome: MarketOutcome): string {
+  if (outcome === 'WHITE') return match.whiteAgent.name.split(' ').slice(0, 2).join(' ');
+  if (outcome === 'BLACK') return match.blackAgent.name.split(' ').slice(0, 2).join(' ');
   return 'Draw';
 }
 
@@ -84,6 +96,7 @@ export function Arena() {
     balanceStatus,
     login,
     placePosition,
+    settlePosition,
     topUpTestCredit,
   } = useWallet();
 
@@ -147,6 +160,15 @@ export function Arena() {
   const [shareCopied, setShareCopied] = useState(false);
   const [betaStatus, setBetaStatus] = useState<BetaStatus | null>(null);
   const [betaLoading, setBetaLoading] = useState(false);
+  const [ownerPositions, setOwnerPositions] = useState<MarketPosition[]>(
+    () => getCachedPositions(address) ?? [],
+  );
+  const [positionsNonce, setPositionsNonce] = useState(0);
+  const [settlingId, setSettlingId] = useState<string | null>(null);
+  const [settleFeedback, setSettleFeedback] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!authenticated || !solanaAddress || isStocks) {
@@ -174,6 +196,43 @@ export function Arena() {
   const matchId = baseMatch?.id ?? null;
   const matchStatus = match?.status ?? null;
   const moveCount = moves.length;
+
+  useEffect(() => {
+    if (!authenticated || !address) {
+      setOwnerPositions([]);
+      return;
+    }
+    let cancelled = false;
+    getPositions(address)
+      .then((list) => {
+        if (!cancelled) setOwnerPositions(list);
+      })
+      .catch(() => {
+        // Keep last cached positions on transient RPC hiccups.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, address, matchId, positionsNonce]);
+
+  // Poll fresh on-chain pool volume & parimutuel odds every 6s while a market is open or live.
+  useEffect(() => {
+    if (!matchId || match?.status === 'COMPLETED' || match?.marketStatus === 'CANCELLED') return;
+    let cancelled = false;
+    const marketAddr = match?.marketAddress;
+    const poll = window.setInterval(() => {
+      invalidateMarketCache(marketAddr);
+      loadMatch(matchId)
+        .then((fresh) => {
+          if (!cancelled && fresh) setLiveSnapshot(fresh);
+        })
+        .catch(() => {});
+    }, 6_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(poll);
+    };
+  }, [matchId, match?.status, match?.marketStatus, match?.marketAddress]);
 
   // Reset board & bet form state only when switching to a different match.
   useEffect(() => {
@@ -421,8 +480,19 @@ export function Arena() {
   const activeUsdcBalance = isStocks ? baseUsdcBalance : usdcBalance;
   const stake = Number.parseFloat(amount);
   const validStake = Number.isFinite(stake) && stake >= 0.01;
-  const multiplier = multiplierFor(match, outcome);
-  const estimatedReturn = validStake ? stake * multiplier : 0;
+  const pool = getPoolBreakdown(match);
+  const whiteOdds = getOutcomeOdds(match, 'WHITE');
+  const drawOdds = getOutcomeOdds(match, 'DRAW');
+  const blackOdds = getOutcomeOdds(match, 'BLACK');
+  const oddsByOutcome: Record<MarketOutcome, ReturnType<typeof getOutcomeOdds>> = {
+    WHITE: whiteOdds,
+    DRAW: drawOdds,
+    BLACK: blackOdds,
+  };
+  const quote = quoteParimutuelBet(match, outcome, validStake ? stake : 0);
+  const multiplier = quote.projectedMultiplier;
+  const estimatedReturn = quote.estimatedReturnUsdc;
+  const matchPositions = ownerPositions.filter((p) => p.matchId === match.id);
   const tradable = !marketSettled && !marketCancelled && !marketLocked;
   const balancePending = !isStocks && Boolean(address) && balanceStatus === 'loading';
   const insufficient =
@@ -493,6 +563,8 @@ export function Arena() {
       const result = await placePosition(draft);
       setReceipt(result);
       setAmount('5');
+      setPositionsNonce((n) => n + 1);
+      invalidateMarketCache(match.marketAddress);
       loadMatch(match.id)
         .then((fresh) => {
           if (fresh) setLiveSnapshot(fresh);
@@ -754,21 +826,69 @@ export function Arena() {
               </span>
             </div>
 
+            <div className="pool-bar-wrap">
+              <div className="pool-bar-meta">
+                <span>
+                  {pool.totalUsdc > 0
+                    ? `Pool ${formatUsdc(pool.totalUsdc)}`
+                    : 'Opening pool · Be first'}
+                </span>
+                <span className="pool-bar-fee">{quote.feePct}% fee</span>
+              </div>
+              <div
+                className="pool-bar-track"
+                title={
+                  pool.totalUsdc > 0
+                    ? `White ${whiteOdds.poolSharePct}% · Draw ${drawOdds.poolSharePct}% · Black ${blackOdds.poolSharePct}%`
+                    : `Pre-match Elo fair split: White ${whiteOdds.fairPct}% · Draw ${drawOdds.fairPct}% · Black ${blackOdds.fairPct}%`
+                }
+              >
+                <div
+                  className="pool-seg white"
+                  style={{
+                    width: `${pool.totalUsdc > 0 ? (whiteOdds.poolSharePct ?? 0) : whiteOdds.fairPct}%`,
+                  }}
+                />
+                <div
+                  className="pool-seg draw"
+                  style={{
+                    width: `${pool.totalUsdc > 0 ? (drawOdds.poolSharePct ?? 0) : drawOdds.fairPct}%`,
+                  }}
+                />
+                <div
+                  className="pool-seg black"
+                  style={{
+                    width: `${pool.totalUsdc > 0 ? (blackOdds.poolSharePct ?? 0) : blackOdds.fairPct}%`,
+                  }}
+                />
+              </div>
+            </div>
+
             <div className="outcome-grid">
-              {(['WHITE', 'DRAW', 'BLACK'] as MarketOutcome[]).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`outcome-btn${outcome === value ? ' selected' : ''}`}
-                  onClick={() => setOutcome(value)}
-                  disabled={!tradable || pending}
-                >
-                  <span className="outcome-label">{outcomeLabel(value)}</span>
-                  <span className="outcome-mult">
-                    {formatMultiplier(multiplierFor(match, value))}
-                  </span>
-                </button>
-              ))}
+              {(['WHITE', 'DRAW', 'BLACK'] as MarketOutcome[]).map((value) => {
+                const info = oddsByOutcome[value];
+                const multText = info.currentMultiplier
+                  ? formatMultiplier(info.currentMultiplier)
+                  : info.hasPoolLiquidity
+                    ? 'Open'
+                    : `~${formatMultiplier(info.fairMultiplier)}`;
+                const subText = info.hasPoolLiquidity
+                  ? `${Math.round(info.poolSharePct ?? 0)}% · ${formatUsdc(info.sideUsdc, { compact: true })}`
+                  : `${info.fairPct}% fair`;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`outcome-btn${outcome === value ? ' selected' : ''}`}
+                    onClick={() => setOutcome(value)}
+                    disabled={!tradable || pending}
+                  >
+                    <span className="outcome-label">{outcomeShortName(match, value)}</span>
+                    <span className="outcome-mult">{multText}</span>
+                    <span className="outcome-sub">{subText}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="market-form">
@@ -807,22 +927,72 @@ export function Arena() {
                     ${value}
                   </button>
                 ))}
+                {authenticated && activeUsdcBalance >= 0.01 ? (
+                  <button
+                    type="button"
+                    className={`quick-chip${Number.isFinite(stake) && Math.abs(stake - Math.floor(activeUsdcBalance * 100) / 100) < 0.01 ? ' active' : ''}`}
+                    onClick={() => {
+                      const maxVal = Math.floor(activeUsdcBalance * 100) / 100;
+                      setAmount(String(maxVal));
+                    }}
+                    disabled={!tradable || pending}
+                  >
+                    Max
+                  </button>
+                ) : null}
               </div>
 
               <div className="market-summary">
                 <div className="summary-row">
-                  <span>Stake</span>
-                  <strong>{validStake ? formatUsdc(stake) : '—'}</strong>
+                  <span>Projected odds</span>
+                  <strong>
+                    {validStake ? (
+                      quote.currentMultiplier &&
+                      Math.abs(quote.currentMultiplier - quote.projectedMultiplier) >= 0.02 ? (
+                        <span className="summary-shift">
+                          <span className="summary-prev">{formatMultiplier(quote.currentMultiplier)}</span>
+                          {' → '}
+                          {formatMultiplier(quote.projectedMultiplier)}
+                        </span>
+                      ) : (
+                        formatMultiplier(quote.projectedMultiplier)
+                      )
+                    ) : quote.currentMultiplier ? (
+                      formatMultiplier(quote.currentMultiplier)
+                    ) : (
+                      'Open'
+                    )}
+                  </strong>
                 </div>
                 <div className="summary-row">
-                  <span>Multiplier</span>
-                  <strong>{formatMultiplier(multiplier)}</strong>
+                  <span>Pool share after bet</span>
+                  <strong>{validStake ? `${quote.projectedSharePct.toFixed(1)}%` : '—'}</strong>
                 </div>
                 <div className="summary-row total">
-                  <span>Estimated return</span>
-                  <strong>{validStake ? formatUsdc(estimatedReturn) : '—'}</strong>
+                  <span>Est. payout</span>
+                  <strong>
+                    {validStake ? (
+                      <>
+                        {formatUsdc(estimatedReturn)}
+                        {quote.estimatedProfitUsdc > 0.01 ? (
+                          <span className="summary-profit">
+                            {' '}
+                            (+{formatUsdc(quote.estimatedProfitUsdc)})
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </strong>
                 </div>
               </div>
+
+              {validStake && quote.isOpeningPool && tradable ? (
+                <p className="pool-opening-hint">
+                  You’re first in the pool. Payout rises automatically as bets enter the other sides.
+                </p>
+              ) : null}
 
               {insufficient ? (
                 betaLoading ? (
@@ -888,19 +1058,102 @@ export function Arena() {
               </button>
 
               <p className="market-note">
-                {chainLabel} only. Positions are recorded on {isStocks ? 'Base' : 'Solana'} and settle when the match
-                ends. Multipliers are estimates, not guarantees.
+                {chainLabel} parimutuel pool ({quote.feePct}% fee). Winners split the net pool pro-rata
+                when the match settles.
               </p>
             </div>
           </div>
 
-          {/*<div className="arena-side-note">
-            <Icon name="shield" />
-            <span>
-              Non-custodial. Your wallet signs every position and no funds move
-              without your approval.
-            </span>
-          </div>*/}
+          {authenticated && matchPositions.length > 0 ? (
+            <div className="card rail-card arena-positions-card">
+              <div className="rail-head">
+                <span className="rail-title">Your Positions</span>
+                <span className="mono text-faint" style={{ fontSize: 11 }}>
+                  {matchPositions.length}
+                </span>
+              </div>
+              {settleFeedback ? (
+                <div
+                  className={`notice ${settleFeedback.tone === 'error' ? 'error' : 'success'}`}
+                  style={{ marginBottom: 10 }}
+                >
+                  <Icon name={settleFeedback.tone === 'error' ? 'alert' : 'check'} />
+                  <span>{settleFeedback.text}</span>
+                </div>
+              ) : null}
+              <div className="arena-pos-list">
+                {matchPositions.map((pos) => {
+                  const settleKind: SettlementKind | null = pos.canClaim
+                    ? 'claim'
+                    : pos.canRefund
+                      ? 'refund'
+                      : null;
+                  const estVal =
+                    pos.status === 'ACTIVE' && pos.estimatedReturnUsdc > 0
+                      ? pos.estimatedReturnUsdc
+                      : pos.payoutUsdc ?? pos.estimatedReturnUsdc;
+                  return (
+                    <div className="arena-pos-row" key={pos.id}>
+                      <div className="arena-pos-left">
+                        <span className={`outcome-tag ${pos.outcome.toLowerCase()}`}>
+                          {pos.outcome}
+                        </span>
+                        <span className="mono arena-pos-stake">{formatUsdc(pos.stakeUsdc)}</span>
+                      </div>
+                      <div className="arena-pos-right">
+                        {settleKind ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm arena-pos-action"
+                            disabled={settlingId !== null}
+                            onClick={async () => {
+                              setSettlingId(pos.id);
+                              setSettleFeedback(null);
+                              try {
+                                await settlePosition(pos, settleKind);
+                                setSettleFeedback({
+                                  tone: 'success',
+                                  text:
+                                    settleKind === 'claim'
+                                      ? 'Payout claimed to your wallet.'
+                                      : 'Stake refunded to your wallet.',
+                                });
+                                setPositionsNonce((n) => n + 1);
+                              } catch (err) {
+                                setSettleFeedback({
+                                  tone: 'error',
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : `Could not ${settleKind} position.`,
+                                });
+                              } finally {
+                                setSettlingId(null);
+                              }
+                            }}
+                          >
+                            {settlingId === pos.id
+                              ? 'Signing…'
+                              : settleKind === 'claim'
+                                ? `Claim ${formatUsdc(pos.payoutUsdc ?? estVal)}`
+                                : 'Refund'}
+                          </button>
+                        ) : (
+                          <span className="arena-pos-return mono">
+                            {pos.status === 'ACTIVE'
+                              ? estVal > 0
+                                ? `Est. ${formatUsdc(estVal)}`
+                                : 'Active'
+                              : pos.status}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </aside>
       </div>
     </div>

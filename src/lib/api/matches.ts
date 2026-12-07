@@ -12,6 +12,7 @@ import type {
   MatchStatus,
   MoveStep,
   OnChainMarketStatus,
+  PoolBreakdown,
 } from '../types';
 
 const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -38,6 +39,7 @@ function decodeOnChainMarket(data: Uint8Array): {
   marketStatus: OnChainMarketStatus;
   result: MarketOutcome | null;
   poolVolumeUsdc: number;
+  poolBreakdown: PoolBreakdown;
   whiteMultiplier: number;
   drawMultiplier: number;
   blackMultiplier: number;
@@ -80,6 +82,13 @@ function decodeOnChainMarket(data: Uint8Array): {
     marketStatus,
     result,
     poolVolumeUsdc: Number(totalPool.toFixed(2)),
+    poolBreakdown: {
+      whiteUsdc: Number(whitePool.toFixed(2)),
+      drawUsdc: Number(drawPool.toFixed(2)),
+      blackUsdc: Number(blackPool.toFixed(2)),
+      totalUsdc: Number(totalPool.toFixed(2)),
+      feeBps: FEE_BPS,
+    },
     whiteMultiplier: multiplierFor(whitePool),
     drawMultiplier: multiplierFor(drawPool),
     blackMultiplier: multiplierFor(blackPool),
@@ -89,6 +98,14 @@ function decodeOnChainMarket(data: Uint8Array): {
 type DecodedMarket = NonNullable<ReturnType<typeof decodeOnChainMarket>>;
 const marketAccountCache = new Map<string, { decoded: DecodedMarket; fetchedAt: number }>();
 const MARKET_CACHE_TTL_MS = 4_000;
+
+export function invalidateMarketCache(marketAddress?: string): void {
+  if (marketAddress) {
+    marketAccountCache.delete(marketAddress);
+  } else {
+    marketAccountCache.clear();
+  }
+}
 
 async function enrichMatchesOnChain(matches: Match[]): Promise<Match[]> {
   const withAddress = matches.filter(
@@ -137,6 +154,7 @@ async function enrichMatchesOnChain(matches: Match[]): Promise<Match[]> {
       marketStatus: cached.marketStatus,
       result: match.result ?? cached.result,
       poolVolumeUsdc: cached.poolVolumeUsdc,
+      poolBreakdown: cached.poolBreakdown,
       marketEstimates: {
         ...match.marketEstimates,
         whiteMultiplier: cached.whiteMultiplier,
@@ -330,6 +348,17 @@ export function normalizeMatch(value: unknown): Match {
     replay.moves.length || numberValue(raw.currentPly, 0),
   );
 
+  const rawPool = isRecord(raw.poolBreakdown) ? raw.poolBreakdown : null;
+  const poolBreakdown: PoolBreakdown | undefined = rawPool
+    ? {
+        whiteUsdc: numberValue(rawPool.whiteUsdc, 0),
+        drawUsdc: numberValue(rawPool.drawUsdc, 0),
+        blackUsdc: numberValue(rawPool.blackUsdc, 0),
+        totalUsdc: numberValue(rawPool.totalUsdc, numberValue(raw.poolVolumeUsdc, 0)),
+        feeBps: numberValue(rawPool.feeBps, FEE_BPS),
+      }
+    : undefined;
+
   return {
     id,
     title: stringValue(raw.title, 'Feras Devnet Market'),
@@ -344,6 +373,7 @@ export function normalizeMatch(value: unknown): Match {
     timeControl: stringValue(raw.timeControl, 'Devnet'),
     viewerCount: numberValue(raw.viewerCount, 0),
     poolVolumeUsdc: numberValue(raw.poolVolumeUsdc, 0),
+    poolBreakdown,
     marketEstimates: {
       whiteMultiplier: numberValue(estimates.whiteMultiplier, 0),
       drawMultiplier: numberValue(estimates.drawMultiplier, 0),

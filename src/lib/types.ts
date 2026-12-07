@@ -57,6 +57,14 @@ export interface MarketEstimates {
   lastTickDirection?: 'UP' | 'DOWN' | 'EQUAL';
 }
 
+export interface PoolBreakdown {
+  whiteUsdc: number;
+  drawUsdc: number;
+  blackUsdc: number;
+  totalUsdc: number;
+  feeBps: number;
+}
+
 export interface MoveStep {
   ply: number;
   from: string;
@@ -124,6 +132,7 @@ export interface Match {
   timeControl: string;
   viewerCount: number;
   poolVolumeUsdc: number;
+  poolBreakdown?: PoolBreakdown;
   marketEstimates: MarketEstimates;
   currentFen: string;
   replay: GameReplay;

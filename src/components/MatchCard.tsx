@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Match } from '../lib/types';
 import { formatMultiplier, formatNumber, formatUsdc } from '../lib/format';
+import { getOutcomeOdds } from '../lib/odds';
 import { AgentRow } from './AgentRow';
 import { Icon } from './Icon';
 
@@ -52,6 +53,10 @@ export function StatusBadge({ match }: { match: Match }) {
 
 export function MatchCard({ match }: { match: Match }) {
   const completed = match.status === 'COMPLETED';
+  const whiteOdds = getOutcomeOdds(match, 'WHITE');
+  const drawOdds = getOutcomeOdds(match, 'DRAW');
+  const blackOdds = getOutcomeOdds(match, 'BLACK');
+  const hasPool = match.poolVolumeUsdc > 0;
 
   return (
     <Link
@@ -88,15 +93,31 @@ export function MatchCard({ match }: { match: Match }) {
           </div>
         ) : (
           <div className="match-card-market" aria-label="Market multipliers">
-            <span title="White">
-              <b>W</b> {formatMultiplier(match.marketEstimates.whiteMultiplier)}
-            </span>
-            <span title="Draw">
-              <b>D</b> {formatMultiplier(match.marketEstimates.drawMultiplier)}
-            </span>
-            <span title="Black">
-              <b>B</b> {formatMultiplier(match.marketEstimates.blackMultiplier)}
-            </span>
+            {hasPool ? (
+              <>
+                <span title={`White pool · ${whiteOdds.poolSharePct ?? 0}%`}>
+                  <b>W</b> {whiteOdds.currentMultiplier ? formatMultiplier(whiteOdds.currentMultiplier) : 'Open'}
+                </span>
+                <span title={`Draw pool · ${drawOdds.poolSharePct ?? 0}%`}>
+                  <b>D</b> {drawOdds.currentMultiplier ? formatMultiplier(drawOdds.currentMultiplier) : 'Open'}
+                </span>
+                <span title={`Black pool · ${blackOdds.poolSharePct ?? 0}%`}>
+                  <b>B</b> {blackOdds.currentMultiplier ? formatMultiplier(blackOdds.currentMultiplier) : 'Open'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span title="Pre-match Elo fair probability">
+                  <b>W</b> {whiteOdds.fairPct}%
+                </span>
+                <span title="Pre-match Elo fair probability">
+                  <b>D</b> {drawOdds.fairPct}%
+                </span>
+                <span title="Pre-match Elo fair probability">
+                  <b>B</b> {blackOdds.fairPct}%
+                </span>
+              </>
+            )}
           </div>
         )}
         <span className="match-card-arrow">
