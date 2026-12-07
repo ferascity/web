@@ -94,6 +94,9 @@ export function Arena() {
     solBalance,
     baseUsdcBalance,
     balanceStatus,
+    isEmbeddedWallet,
+    instantBet,
+    setInstantBet,
     login,
     placePosition,
     settlePosition,
@@ -552,6 +555,8 @@ export function Arena() {
       outcome,
       stakeUsdc: Number(stake.toFixed(2)),
       estimatedMultiplier: multiplier,
+      marketAddress: match.marketAddress,
+      vaultAddress: match.vaultAddress,
     };
 
     try {
@@ -597,8 +602,15 @@ export function Arena() {
       ctaLabel = `Take ${outcomeLabel(outcome)} · ${formatUsdc(topUpUsdc)} ≈ ${topUpSol.toFixed(3)} SOL`;
     } else ctaLabel = isStocks ? `Insufficient ${chainLabel} USDC` : 'Insufficient Devnet USDC';
   } else if (pending) {
-    ctaLabel = phase === 'topup' ? 'Confirm top-up in wallet…' : 'Confirm position in wallet…';
-  } else ctaLabel = `Take ${outcomeLabel(outcome)}`;
+    ctaLabel =
+      phase === 'topup'
+        ? instantBet && isEmbeddedWallet
+          ? 'Topping up USDC…'
+          : 'Confirm top-up in wallet…'
+        : instantBet && isEmbeddedWallet
+          ? 'Placing position…'
+          : 'Confirm position in wallet…';
+  } else ctaLabel = instantBet && isEmbeddedWallet ? `⚡ Take ${outcomeLabel(outcome)}` : `Take ${outcomeLabel(outcome)}`;
 
   const ctaDisabled = pending || (authenticated && !canSubmit);
 
@@ -820,10 +832,27 @@ export function Arena() {
           <div className="card rail-card market-card">
             <div className="rail-head">
               <span className="rail-title">Market</span>
-              <span className="badge soft">
-                <span className={`dot${tradable ? ' live' : ''}`} />
-                {marketBadgeLabel}
-              </span>
+              <div className="market-head-right">
+                {authenticated && isEmbeddedWallet ? (
+                  <button
+                    type="button"
+                    className={`instant-bet-pill${instantBet ? ' active' : ''}`}
+                    onClick={() => setInstantBet(!instantBet)}
+                    aria-pressed={instantBet}
+                    title={
+                      instantBet
+                        ? '1-Click Instant Betting ON — signs silently with zero popup'
+                        : '1-Click Instant Betting OFF — shows Privy confirmation popup'
+                    }
+                  >
+                    ⚡ 1-Click {instantBet ? 'On' : 'Off'}
+                  </button>
+                ) : null}
+                <span className="badge soft">
+                  <span className={`dot${tradable ? ' live' : ''}`} />
+                  {marketBadgeLabel}
+                </span>
+              </div>
             </div>
 
             <div className="pool-bar-wrap">

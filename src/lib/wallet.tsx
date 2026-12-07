@@ -18,6 +18,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -26,6 +27,7 @@ import { base, baseSepolia } from 'viem/chains';
 import { AuthModal } from '../components/AuthModal';
 import { STOCKS_ENABLED, useArenaMode } from './arenaMode';
 import {
+  buildLocalPositionInstruction,
   requestBasePositionTransaction,
   requestBaseSettlementTransaction,
   requestPositionTransaction,
@@ -56,6 +58,9 @@ interface WalletContextValue {
   evmAddress: string | null;
   walletName: string | null;
   userLabel: string | null;
+  isEmbeddedWallet: boolean;
+  instantBet: boolean;
+  setInstantBet: (enabled: boolean) => void;
   solBalance: number;
   usdcBalance: number;
   baseEthBalance: number;
@@ -185,6 +190,75 @@ export function WalletProvider({ children }: WalletProviderProps) {
   const walletName = isStocks
     ? evmWallet?.walletClientType ?? (evmAddress ? 'Privy Base' : null)
     : solanaWallet?.standardWallet?.name ?? (linkedSolanaAddress ? 'Privy' : null);
+
+  const isEmbeddedWallet = !isStocks && Boolean(
+    solanaWallet
+      ? /privy/i.test(solanaWallet.standardWallet.name)
+      : linkedSolanaAddress,
+  );
+
+  const [instantBet, setInstantBetState] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('feras:instant-bet');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const setInstantBet = useCallback((enabled: boolean) => {
+    setInstantBetState(enabled);
+    try {
+      window.localStorage.setItem('feras:instant-bet', enabled ? '1' : '0');
+    } catch {
+      // Ignore storage errors in private browsing.
+    }
+  }, []);
+
+  // Pre-warm Solana blockhash in the background so 1-click betting has 0ms
+  // blockhash latency. Refreshed every 20s (blockhashes stay valid ~60-90s).
+  const blockhashCacheRef = useRef<{
+    blockhash: string;
+    lastValidBlockHeight: number;
+    fetchedAt: number;
+  } | null>(null);
+
+  const refreshBlockhash = useCallback(async () => {
+    try {
+      const latest = await connection.getLatestBlockhash('confirmed');
+      blockhashCacheRef.current = {
+        blockhash: latest.blockhash,
+        lastValidBlockHeight: latest.lastValidBlockHeight,
+        fetchedAt: Date.now(),
+      };
+      return blockhashCacheRef.current;
+    } catch {
+      return null;
+    }
+  }, [connection]);
+
+  const getFastBlockhash = useCallback(async () => {
+    const cached = blockhashCacheRef.current;
+    if (cached && Date.now() - cached.fetchedAt < 25_000) {
+      return cached;
+    }
+    const fresh = await connection.getLatestBlockhash('confirmed');
+    blockhashCacheRef.current = {
+      blockhash: fresh.blockhash,
+      lastValidBlockHeight: fresh.lastValidBlockHeight,
+      fetchedAt: Date.now(),
+    };
+    return blockhashCacheRef.current;
+  }, [connection]);
+
+  useEffect(() => {
+    if (!authenticated || isStocks) return;
+    void refreshBlockhash();
+    const timer = window.setInterval(() => {
+      void refreshBlockhash();
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, isStocks, refreshBlockhash]);
 
   const basePublicClient = useMemo(
     () =>
@@ -405,13 +479,20 @@ export function WalletProvider({ children }: WalletProviderProps) {
       }
 
       try {
-        const { instructions } = await requestPositionTransaction(draft, solanaAddress);
+        // Build the 9-account place_position instruction directly on the client
+        // whenever marketAddress + vaultAddress are present, saving ~1-2s by
+        // skipping the backend HTTP + Postgres + 2x RPC round-trip.
+        const localIx = buildLocalPositionInstruction(draft, solanaAddress);
+        const [instructions, latest] = await Promise.all([
+          localIx
+            ? Promise.resolve([localIx])
+            : requestPositionTransaction(draft, solanaAddress).then((res) => res.instructions),
+          getFastBlockhash(),
+        ]);
 
         const transaction = new Transaction();
         transaction.add(...instructions);
         transaction.feePayer = new PublicKey(solanaAddress);
-
-        const latest = await connection.getLatestBlockhash('confirmed');
         transaction.recentBlockhash = latest.blockhash;
 
         const serialized = transaction.serialize({
@@ -423,21 +504,26 @@ export function WalletProvider({ children }: WalletProviderProps) {
           transaction: new Uint8Array(serialized),
           wallet: solanaWallet,
           chain: 'solana:devnet',
+          options: {
+            uiOptions: { showWalletUIs: !instantBet },
+          },
         });
 
         const signature = await connection.sendRawTransaction(signedTransaction, {
-          skipPreflight: false,
-          preflightCommitment: 'confirmed',
+          skipPreflight: instantBet,
+          preflightCommitment: instantBet ? 'processed' : 'confirmed',
           maxRetries: 3,
         });
 
+        // Confirm at 'processed' in 1-click mode (~350-600ms on Helius) for
+        // instant feedback, then sync exact 'confirmed' balance in background.
         const confirmation = await connection.confirmTransaction(
           {
             signature,
             blockhash: latest.blockhash,
             lastValidBlockHeight: latest.lastValidBlockHeight,
           },
-          'confirmed',
+          instantBet ? 'processed' : 'confirmed',
         );
 
         if (confirmation.value.err) {
@@ -446,7 +532,27 @@ export function WalletProvider({ children }: WalletProviderProps) {
           );
         }
 
-        setBalanceNonce((value) => value + 1);
+        // Optimistically update local USDC balance and refresh blockhash + exact
+        // confirmed balance in the background.
+        setUsdcBalance((prev) => Math.max(0, Number((prev - draft.stakeUsdc).toFixed(2))));
+        void refreshBlockhash();
+        if (instantBet) {
+          void connection
+            .confirmTransaction(
+              {
+                signature,
+                blockhash: latest.blockhash,
+                lastValidBlockHeight: latest.lastValidBlockHeight,
+              },
+              'confirmed',
+            )
+            .catch(() => {})
+            .finally(() => {
+              setBalanceNonce((value) => value + 1);
+            });
+        } else {
+          setBalanceNonce((value) => value + 1);
+        }
 
         return {
           signature,
@@ -461,7 +567,18 @@ export function WalletProvider({ children }: WalletProviderProps) {
         throw new Error(message);
       }
     },
-    [isStocks, evmAddress, sendBaseTransactions, solanaAddress, solanaWallet, connection, signTransaction],
+    [
+      isStocks,
+      evmAddress,
+      sendBaseTransactions,
+      solanaAddress,
+      solanaWallet,
+      connection,
+      signTransaction,
+      instantBet,
+      getFastBlockhash,
+      refreshBlockhash,
+    ],
   );
 
   const settlePosition = useCallback(
@@ -506,6 +623,9 @@ export function WalletProvider({ children }: WalletProviderProps) {
           transaction: new Uint8Array(serialized),
           wallet: solanaWallet,
           chain: 'solana:devnet',
+          options: {
+            uiOptions: { showWalletUIs: !instantBet },
+          },
         });
 
         const signature = await connection.sendRawTransaction(signedTransaction, {
@@ -544,7 +664,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
         throw new Error(message);
       }
     },
-    [isStocks, sendBaseTransactions, solanaAddress, solanaWallet, connection, signTransaction],
+    [isStocks, sendBaseTransactions, solanaAddress, solanaWallet, connection, signTransaction, instantBet],
   );
 
   const requestDevnetSol = useCallback(async (): Promise<string> => {
@@ -582,10 +702,13 @@ export function WalletProvider({ children }: WalletProviderProps) {
       const { signature } = await privySignMessage({
         message: new TextEncoder().encode(message),
         wallet: solanaWallet,
+        options: {
+          uiOptions: { showWalletUIs: !instantBet },
+        },
       });
       return toBase64(signature);
     },
-    [address, solanaWallet, privySignMessage],
+    [address, solanaWallet, privySignMessage, instantBet],
   );
 
   /**
@@ -648,6 +771,9 @@ export function WalletProvider({ children }: WalletProviderProps) {
           transaction: new Uint8Array(serialized),
           wallet: solanaWallet,
           chain: 'solana:devnet',
+          options: {
+            uiOptions: { showWalletUIs: !instantBet },
+          },
         });
 
         const result = await submitBetaSwap({
@@ -666,7 +792,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
         throw new Error(message);
       }
     },
-    [address, solanaWallet, signMessage, signTransaction],
+    [address, solanaWallet, signMessage, signTransaction, instantBet],
   );
 
   const email = user?.email?.address ?? user?.google?.email ?? null;
@@ -686,6 +812,9 @@ export function WalletProvider({ children }: WalletProviderProps) {
     evmAddress,
     walletName,
     userLabel,
+    isEmbeddedWallet,
+    instantBet,
+    setInstantBet,
     solBalance: isStocks ? baseEthBalance : solBalance,
     usdcBalance: isStocks ? baseUsdcBalance : usdcBalance,
     baseEthBalance,

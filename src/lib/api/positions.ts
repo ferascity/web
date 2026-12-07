@@ -15,8 +15,79 @@ import type {
 const PLACE_POSITION_DISCRIMINATOR = [218, 31, 90, 75, 101, 209, 5, 253];
 const CLAIM_DISCRIMINATOR = [62, 198, 214, 193, 213, 159, 108, 210];
 const CLAIM_REFUND_DISCRIMINATOR = [15, 16, 30, 161, 255, 228, 97, 60];
+const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+const SYSTEM_PROGRAM_ID = new PublicKey('11111111111111111111111111111111');
 const REQUEST_TIMEOUT_MS = 12000;
 const outcomeValue: Record<MarketOutcome, number> = { WHITE: 0, DRAW: 1, BLACK: 2 };
+
+function writeU64LittleEndian(value: bigint): Uint8Array {
+  const bytes = new Uint8Array(8);
+  let remaining = value;
+  for (let i = 0; i < 8; i += 1) {
+    bytes[i] = Number(remaining & 0xffn);
+    remaining >>= 8n;
+  }
+  return bytes;
+}
+
+/**
+ * Build the Solana `place_position` instruction purely on the client using the
+ * match's canonical on-chain `marketAddress` & `vaultAddress`. Eliminates the
+ * backend HTTP + Postgres + 2x RPC round-trip so 1-click bets land sub-second.
+ */
+export function buildLocalPositionInstruction(
+  draft: PositionDraft,
+  ownerAddress: string,
+): TransactionInstruction | null {
+  if (!draft.marketAddress || !draft.vaultAddress) return null;
+
+  const programId = new PublicKey(CONFIG.programId);
+  const mint = new PublicKey(CONFIG.usdcMint);
+  const market = new PublicKey(draft.marketAddress);
+  const vault = new PublicKey(draft.vaultAddress);
+  const owner = new PublicKey(ownerAddress);
+
+  const [configPda] = PublicKey.findProgramAddressSync([Buffer.from('config')], programId);
+  const [ownerToken] = PublicKey.findProgramAddressSync(
+    [owner.toBuffer(), TOKEN_PROGRAM_ID.toBuffer(), mint.toBuffer()],
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+
+  const nonceBytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(nonceBytes);
+  const [position] = PublicKey.findProgramAddressSync(
+    [Buffer.from('position'), market.toBuffer(), owner.toBuffer(), Buffer.from(nonceBytes)],
+    programId,
+  );
+
+  const amountUnits = BigInt(Math.round(draft.stakeUsdc * 1_000_000));
+  if (amountUnits <= 0n) {
+    throw new Error('Stake amount must be greater than zero.');
+  }
+
+  const data = new Uint8Array(25);
+  data.set(PLACE_POSITION_DISCRIMINATOR, 0);
+  data[8] = outcomeValue[draft.outcome];
+  data.set(writeU64LittleEndian(amountUnits), 9);
+  data.set(nonceBytes, 17);
+
+  return new TransactionInstruction({
+    programId,
+    keys: [
+      { pubkey: configPda, isSigner: false, isWritable: false },
+      { pubkey: market, isSigner: false, isWritable: true },
+      { pubkey: position, isSigner: false, isWritable: true },
+      { pubkey: ownerToken, isSigner: false, isWritable: true },
+      { pubkey: vault, isSigner: false, isWritable: true },
+      { pubkey: mint, isSigner: false, isWritable: false },
+      { pubkey: owner, isSigner: true, isWritable: true },
+      { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+      { pubkey: SYSTEM_PROGRAM_ID, isSigner: false, isWritable: false },
+    ],
+    data: Buffer.from(data),
+  });
+}
 
 interface TransactionAccountPayload {
   address: string;

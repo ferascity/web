@@ -191,4 +191,6 @@ export interface PositionDraft {
   outcome: MarketOutcome;
   stakeUsdc: number;
   estimatedMultiplier: number;
+  marketAddress?: string;
+  vaultAddress?: string;
 }

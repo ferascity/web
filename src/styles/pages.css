@@ -1690,3 +1690,35 @@
   padding: 0 10px;
   font-size: 11px;
 }
+
+.market-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.instant-bet-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s var(--ease-out);
+}
+
+.instant-bet-pill:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.instant-bet-pill.active {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--emerald-bright);
+}

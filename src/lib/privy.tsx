@@ -61,6 +61,7 @@ export function FerasPrivyProvider({ children }: FerasPrivyProviderProps) {
           rpcs: solanaRpcs,
         },
         embeddedWallets: {
+          showWalletUIs: false,
           solana: { createOnLogin: 'users-without-wallets' },
           ...(STOCKS_ENABLED
             ? { ethereum: { createOnLogin: 'users-without-wallets' as const } }
