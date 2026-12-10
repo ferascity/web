@@ -218,15 +218,17 @@
     box-shadow var(--dur) var(--ease);
 }
 
-.card-hover:hover {
-  transform: translateY(-3px);
-  border-color: var(--line-strong);
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.055),
-    rgba(255, 255, 255, 0.016)
-  );
-  box-shadow: var(--shadow-float);
+@media (hover: hover) {
+  .card-hover:hover {
+    transform: translateY(-3px);
+    border-color: var(--line-strong);
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.055),
+      rgba(255, 255, 255, 0.016)
+    );
+    box-shadow: var(--shadow-float);
+  }
 }
 
 .panel-head {
@@ -697,7 +699,7 @@
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  width: 268px;
+  width: min(268px, calc(100dvw - 24px));
   padding: 7px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
@@ -1507,5 +1509,35 @@
 
 .auth-modal-footer a:hover {
   color: #fafafa;
+}
+
+@media (max-width: 900px) {
+  .wallet-btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
+    gap: 6px;
+  }
+
+  .wallet-btn.connect {
+    padding: 0 15px;
+  }
+
+  .wallet-btn.ghost-placeholder {
+    width: 94px;
+    height: 36px;
+  }
+
+  /* Prevent iOS Safari zoom when focusing inputs */
+  .input,
+  .select,
+  .auth-email-input {
+    font-size: 16px;
+  }
+
+  .auth-modal-card {
+    padding: 22px 20px 20px;
+    border-radius: 22px;
+  }
 }
 

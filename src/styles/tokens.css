@@ -69,3 +69,16 @@
     --gutter: 32px;
   }
 }
+
+@media (max-width: 900px) {
+  :root {
+    --gutter: 18px;
+    --nav-h: 52px;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --gutter: 14px;
+  }
+}

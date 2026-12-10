@@ -161,6 +161,7 @@ export function Arena() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<TransactionReceipt | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [betaStatus, setBetaStatus] = useState<BetaStatus | null>(null);
   const [betaLoading, setBetaLoading] = useState(false);
   const [ownerPositions, setOwnerPositions] = useState<MarketPosition[]>(
@@ -195,6 +196,15 @@ export function Arena() {
       cancelled = true;
     };
   }, [authenticated, solanaAddress, isStocks]);
+
+  useEffect(() => {
+    if (!mobileSheetOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileSheetOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileSheetOpen]);
 
   const matchId = baseMatch?.id ?? null;
   const matchStatus = match?.status ?? null;
@@ -687,7 +697,9 @@ export function Arena() {
           </div>
 
           <div className="board-shell">
-            <ChessBoard fen={fen} lastMove={lastMove} inCheck={inCheck} />
+            <div className="arena-board-stage">
+              <ChessBoard fen={fen} lastMove={lastMove} inCheck={inCheck} />
+            </div>
 
             <div className="board-controls">
               <div className="board-controls-left">
@@ -781,7 +793,11 @@ export function Arena() {
             </div>
 
             {activeMove?.reasoning ? (
-              <div className="arena-thought" aria-live="polite">
+              <div
+                className="arena-thought"
+                aria-live="polite"
+                onClick={() => setMobileSheetOpen(true)}
+              >
                 <div className="arena-thought-head">
                   <span className="arena-thought-speaker">
                     <Icon name="sparkles" size={12} />
@@ -800,7 +816,152 @@ export function Arena() {
           </div>
         </div>
 
-        <aside className="arena-rail">
+        <div className="arena-mobile-dock card" aria-label="Quick market controls">
+          <div className="arena-dock-top">
+            <div className="arena-dock-pool">
+              <span className="badge soft arena-dock-status">
+                <span className={`dot${tradable ? ' live' : ''}`} />
+                {marketBadgeLabel}
+              </span>
+              <span className="mono arena-dock-vol">
+                {pool.totalUsdc > 0 ? formatUsdc(pool.totalUsdc, { compact: true }) : 'Open pool'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`arena-dock-details-btn${matchPositions.some((p) => p.canClaim || p.canRefund) ? ' claimable' : ''}`}
+              onClick={() => setMobileSheetOpen(true)}
+            >
+              {authenticated && matchPositions.length > 0
+                ? matchPositions.some((p) => p.canClaim || p.canRefund)
+                  ? `Claim (${matchPositions.length})`
+                  : `My Bets (${matchPositions.length})`
+                : 'Details'}
+            </button>
+          </div>
+
+          <div className="pool-bar-track arena-dock-bar">
+            <div
+              className="pool-seg white"
+              style={{
+                width: `${pool.totalUsdc > 0 ? (whiteOdds.poolSharePct ?? 0) : whiteOdds.fairPct}%`,
+              }}
+            />
+            <div
+              className="pool-seg draw"
+              style={{
+                width: `${pool.totalUsdc > 0 ? (drawOdds.poolSharePct ?? 0) : drawOdds.fairPct}%`,
+              }}
+            />
+            <div
+              className="pool-seg black"
+              style={{
+                width: `${pool.totalUsdc > 0 ? (blackOdds.poolSharePct ?? 0) : blackOdds.fairPct}%`,
+              }}
+            />
+          </div>
+
+          <div className="arena-dock-outcomes">
+            {(['WHITE', 'DRAW', 'BLACK'] as MarketOutcome[]).map((value) => {
+              const info = oddsByOutcome[value];
+              const multText = info.currentMultiplier
+                ? formatMultiplier(info.currentMultiplier)
+                : info.hasPoolLiquidity
+                  ? 'Open'
+                  : `~${formatMultiplier(info.fairMultiplier)}`;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`outcome-btn arena-dock-outcome${outcome === value ? ' selected' : ''}`}
+                  onClick={() => setOutcome(value)}
+                  disabled={!tradable || pending}
+                >
+                  <span className="outcome-label">{outcomeShortName(match, value)}</span>
+                  <span className="outcome-mult">{multText}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="arena-dock-action">
+            <div className="arena-dock-stakes">
+              {[5, 10, 25].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`quick-chip arena-dock-chip${Number.isFinite(stake) && Math.abs(stake - value) < 0.001 ? ' active' : ''}`}
+                  onClick={() => setAmount(String(value))}
+                  disabled={!tradable || pending}
+                >
+                  ${value}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="quick-chip arena-dock-chip"
+                onClick={() => setMobileSheetOpen(true)}
+                aria-label="Custom stake and market details"
+                title="Custom stake & details"
+              >
+                ···
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn btn-accent arena-dock-cta"
+              onClick={() => void handleSubmit()}
+              disabled={ctaDisabled}
+            >
+              {pending ? <span className="spinner" /> : null}
+              <span>
+                {!authenticated
+                  ? 'Sign in'
+                  : !tradable
+                    ? marketBadgeLabel
+                    : pending
+                      ? 'Placing…'
+                      : `${instantBet && isEmbeddedWallet ? '⚡ ' : ''}${outcomeLabel(outcome)} · $${amount || '0'}`}
+              </span>
+            </button>
+          </div>
+
+          {submitError ? (
+            <div className="arena-dock-toast error" role="alert">
+              <Icon name="alert" size={12} />
+              <span>{submitError}</span>
+            </div>
+          ) : receipt ? (
+            <div className="arena-dock-toast success" role="status">
+              <Icon name="check" size={12} />
+              <span>Position placed on Solana!</span>
+            </div>
+          ) : null}
+        </div>
+
+        {mobileSheetOpen ? (
+          <div
+            className="arena-sheet-backdrop"
+            onClick={() => setMobileSheetOpen(false)}
+            aria-hidden="true"
+          />
+        ) : null}
+
+        <aside className={`arena-rail${mobileSheetOpen ? ' mobile-open' : ''}`}>
+          <div className="arena-sheet-bar">
+            <span className="arena-sheet-handle" aria-hidden="true" />
+            <div className="arena-sheet-head">
+              <span className="arena-sheet-title">Market &amp; Match Details</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setMobileSheetOpen(false)}
+                aria-label="Close market details"
+              >
+                <Icon name="close" size={15} />
+              </button>
+            </div>
+          </div>
           <div className="card rail-card">
             <div className="rail-head">
               <span className="rail-title">Matchup</span>

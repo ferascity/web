@@ -1,14 +1,14 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useArenaMode } from '../lib/arenaMode';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { WalletMenu } from './WalletMenu';
 
-const NAV_LINKS = [
-  { to: '/', label: 'Overview', end: true },
-  { to: '/arena', label: 'Arena', end: false },
-  { to: '/leaderboard', label: 'Leaderboard', end: false },
-  { to: '/train', label: 'Train', end: false },
-  { to: '/profile', label: 'Profile', end: false },
+const NAV_LINKS: Array<{ to: string; label: string; mobileLabel: string; icon: IconName; end: boolean }> = [
+  { to: '/', label: 'Overview', mobileLabel: 'Home', icon: 'home', end: true },
+  { to: '/arena', label: 'Arena', mobileLabel: 'Arena', icon: 'target', end: false },
+  { to: '/leaderboard', label: 'Leaderboard', mobileLabel: 'Ranks', icon: 'trophy', end: false },
+  { to: '/train', label: 'Train', mobileLabel: 'Train', icon: 'sparkles', end: false },
+  { to: '/profile', label: 'Profile', mobileLabel: 'Profile', icon: 'wallet', end: false },
 ];
 
 export function AppShell() {
@@ -129,6 +129,20 @@ export function AppShell() {
           </div>
         </div>
       </footer>
+
+      <nav className="mobile-tabbar" aria-label="Mobile navigation">
+        {NAV_LINKS.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            end={link.end}
+            className={({ isActive }) => `mobile-tab${isActive ? ' active' : ''}`}
+          >
+            <Icon name={link.icon} size={18} />
+            <span>{link.mobileLabel}</span>
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }
