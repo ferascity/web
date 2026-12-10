@@ -19,7 +19,7 @@ export function AgentRow({ agent, side, size = 'md', showRating = true }: AgentR
       <div style={{ minWidth: 0 }}>
         <div className="agent-name">{agent.name}</div>
         <div className="agent-meta">
-          {showRating
+          {showRating && agent.stats.elo > 0
             ? `Elo ${formatNumber(agent.stats.elo)}${agent.stats.winRate > 0 ? ` · ${agent.stats.winRate.toFixed(1)}% win` : ''}`
             : agent.architecture.baseModel}
         </div>

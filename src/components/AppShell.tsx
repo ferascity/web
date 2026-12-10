@@ -102,7 +102,7 @@ export function AppShell() {
             </div>
             <div className="footer-social">
               <a
-                href="https://x.com/ferascity"
+                href="https://x.com/ferasdotfun_"
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Feras on X"
