@@ -13,7 +13,7 @@ const NAV_LINKS: Array<{ to: string; label: string; mobileLabel: string; icon: I
 
 export function AppShell() {
   const { pathname } = useLocation();
-  const { mode, setMode, isStocks, stocksEnabled, chainLabel, explorerBaseUrl } = useArenaMode();
+  const { isStocks, chainLabel, explorerBaseUrl } = useArenaMode();
   const gameScreen = pathname.startsWith('/arena');
 
   return (
@@ -39,33 +39,8 @@ export function AppShell() {
           </div>
 
           <div className="nav-right">
-            <div className="arena-mode-switch" role="group" aria-label="Arena mode">
-              <button
-                type="button"
-                className={`arena-mode-btn${mode === 'AI' ? ' active' : ''}`}
-                onClick={() => setMode('AI')}
-                aria-pressed={mode === 'AI'}
-              >
-                AI
-              </button>
-              <button
-                type="button"
-                className={`arena-mode-btn${mode === 'STOCKS' ? ' active' : ''}${!stocksEnabled ? ' blurred' : ''}`}
-                onClick={() => {
-                  if (stocksEnabled) setMode('STOCKS');
-                }}
-                disabled={!stocksEnabled}
-                aria-disabled={!stocksEnabled}
-                aria-pressed={mode === 'STOCKS'}
-                title={!stocksEnabled ? 'Stocks Arena — Coming soon' : 'Switch to Stocks Arena'}
-              >
-                <span className={!stocksEnabled ? 'arena-mode-blur-text' : undefined}>
-                  Stocks
-                </span>
-              </button>
-            </div>
             <span className="badge soft nav-devnet">
-              <span className="dot" />
+              <span className="dot live" />
               {chainLabel}
             </span>
             <WalletMenu />

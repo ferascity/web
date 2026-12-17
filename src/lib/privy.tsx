@@ -42,8 +42,8 @@ export function FerasPrivyProvider({ children }: FerasPrivyProviderProps) {
       config={{
         loginMethods: ['email', 'google', 'wallet'],
         appearance: {
-          theme: 'dark',
-          accentColor: '#10B981',
+          theme: 'light',
+          accentColor: '#121210',
           logo: '/logo.png',
           walletChainType: STOCKS_ENABLED ? 'ethereum-and-solana' : 'solana-only',
           landingHeader: 'Enter the arena',

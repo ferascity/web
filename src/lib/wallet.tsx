@@ -9,6 +9,7 @@ import {
   Connection,
   LAMPORTS_PER_SOL,
   PublicKey,
+  SystemProgram,
   Transaction,
   TransactionInstruction,
 } from '@solana/web3.js';
@@ -80,6 +81,7 @@ interface WalletContextValue {
   requestDevnetSol: () => Promise<string>;
   signMessage: (message: string) => Promise<string>;
   topUpTestCredit: (usdc: number) => Promise<BetaSwapResult>;
+  payDeployFee: (amountSol: number) => Promise<string>;
 }
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -795,6 +797,56 @@ export function WalletProvider({ children }: WalletProviderProps) {
     [address, solanaWallet, signMessage, signTransaction, instantBet],
   );
 
+  const payDeployFee = useCallback(
+    async (amountSol: number): Promise<string> => {
+      if (!solanaAddress || !solanaWallet) {
+        throw new Error('Sign in with a Solana wallet to deploy an agent.');
+      }
+      const lamports = Math.round(amountSol * LAMPORTS_PER_SOL);
+      if (!Number.isFinite(lamports) || lamports <= 0) {
+        throw new Error('Invalid platform deployment fee.');
+      }
+      try {
+        const latest = await connection.getLatestBlockhash('confirmed');
+        const tx = new Transaction();
+        tx.feePayer = new PublicKey(solanaAddress);
+        tx.recentBlockhash = latest.blockhash;
+        tx.add(
+          SystemProgram.transfer({
+            fromPubkey: new PublicKey(solanaAddress),
+            toPubkey: new PublicKey('7YYLhyNT9UbmmnkXjQXh2KWZEWWf4co1DntQMPRAdC31'),
+            lamports,
+          }),
+        );
+        const serialized = tx.serialize({
+          requireAllSignatures: false,
+          verifySignatures: false,
+        });
+        const { signedTransaction } = await signTransaction({
+          transaction: new Uint8Array(serialized),
+          wallet: solanaWallet,
+          chain: 'solana:devnet',
+          options: {
+            uiOptions: { showWalletUIs: !instantBet },
+          },
+        });
+        const signature = await connection.sendRawTransaction(
+          new Uint8Array(signedTransaction),
+          { skipPreflight: false, preflightCommitment: 'confirmed', maxRetries: 3 },
+        );
+        setBalanceNonce((value) => value + 1);
+        return signature;
+      } catch (error) {
+        const message = describeError(error, 'Could not complete deployment fee payment.');
+        if (/reject|cancel|denied/i.test(message)) {
+          throw new Error('Deployment signature cancelled.');
+        }
+        throw new Error(message);
+      }
+    },
+    [solanaAddress, solanaWallet, signTransaction, instantBet],
+  );
+
   const email = user?.email?.address ?? user?.google?.email ?? null;
   const userLabel = email ?? (address ? shortAddress(address, 6) : null);
 
@@ -831,6 +883,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
     requestDevnetSol,
     signMessage,
     topUpTestCredit,
+    payDeployFee,
   };
 
   return (

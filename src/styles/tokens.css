@@ -1,37 +1,37 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* Surfaces */
-  --bg: #08090a;
-  --bg-soft: #0b0c0e;
-  --surface: #101113;
-  --surface-2: #14161a;
-  --surface-3: #1a1c22;
-  --surface-4: #242730;
-  --surface-hover: #1d2026;
+  /* Warm Architectural Stone & Porcelain Surfaces */
+  --bg: #e6e5e0;
+  --bg-soft: #dddbd4;
+  --surface: #f2f1ed;
+  --surface-2: #faf9f6;
+  --surface-3: #dedcd5;
+  --surface-4: #d4d1c8;
+  --surface-hover: #eae8e3;
 
   /* Lines */
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.13);
-  --line-bright: rgba(255, 255, 255, 0.22);
+  --line: rgba(18, 18, 16, 0.085);
+  --line-strong: rgba(18, 18, 16, 0.16);
+  --line-bright: rgba(18, 18, 16, 0.28);
 
   /* Type */
-  --text: #f5f6f7;
-  --text-secondary: rgba(245, 246, 247, 0.62);
-  --text-tertiary: rgba(245, 246, 247, 0.38);
-  --text-faint: rgba(245, 246, 247, 0.22);
+  --text: #121210;
+  --text-secondary: #4e4c47;
+  --text-tertiary: #6b6861;
+  --text-faint: rgba(18, 18, 16, 0.34);
 
-  /* Brand */
-  --emerald: #10b981;
-  --emerald-bright: #34d399;
-  --emerald-soft: rgba(16, 185, 129, 0.12);
-  --emerald-line: rgba(16, 185, 129, 0.32);
-  --cyan: #06b6d4;
-  --cyan-bright: #22d3ee;
-  --cyan-soft: rgba(6, 182, 212, 0.12);
-  --red: #f87171;
-  --red-soft: rgba(248, 113, 113, 0.12);
-  --amber: #fbbf24;
+  /* Brand & Accents (Felt Crimson · Matte Obsidian · Warm Stone) */
+  --emerald: #c41e2e;
+  --emerald-bright: #a61926;
+  --emerald-soft: rgba(196, 30, 46, 0.09);
+  --emerald-line: rgba(196, 30, 46, 0.28);
+  --cyan: #121210;
+  --cyan-bright: #2a2926;
+  --cyan-soft: rgba(18, 18, 16, 0.07);
+  --red: #b91c1c;
+  --red-soft: rgba(185, 28, 28, 0.09);
+  --amber: #b45309;
 
   /* Radii */
   --r-xs: 8px;
@@ -42,9 +42,9 @@
   --r-full: 999px;
 
   /* Elevation */
-  --shadow-card: 0 24px 70px -20px rgba(0, 0, 0, 0.75);
-  --shadow-float: 0 16px 44px -12px rgba(0, 0, 0, 0.65);
-  --glow-emerald: 0 0 0 1px rgba(16, 185, 129, 0.25), 0 18px 60px -20px rgba(16, 185, 129, 0.35);
+  --shadow-card: 0 22px 54px -26px rgba(18, 17, 14, 0.16);
+  --shadow-float: 0 18px 42px -20px rgba(18, 17, 14, 0.2);
+  --glow-emerald: 0 0 0 1px rgba(196, 30, 46, 0.22), 0 18px 48px -22px rgba(196, 30, 46, 0.24);
 
   /* Type stacks */
   --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI',
@@ -60,7 +60,7 @@
 
   /* Layout */
   --page-w: 1200px;
-  --nav-h: 60px;
+  --nav-h: 56px;
   --gutter: 40px;
 }
 
@@ -73,7 +73,7 @@
 @media (max-width: 900px) {
   :root {
     --gutter: 18px;
-    --nav-h: 52px;
+    --nav-h: 50px;
   }
 }
 
