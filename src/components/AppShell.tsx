@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useArenaMode } from '../lib/arenaMode';
+import { useTheme } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
 import { WalletMenu } from './WalletMenu';
 
@@ -14,6 +15,7 @@ const NAV_LINKS: Array<{ to: string; label: string; mobileLabel: string; icon: I
 export function AppShell() {
   const { pathname } = useLocation();
   const { isStocks, chainLabel, explorerBaseUrl } = useArenaMode();
+  const { isDark, toggleTheme } = useTheme();
   const gameScreen = pathname.startsWith('/arena');
 
   return (
@@ -43,6 +45,24 @@ export function AppShell() {
               <span className="dot live" />
               {chainLabel}
             </span>
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {isDark ? (
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
             <WalletMenu />
           </div>
         </nav>

@@ -9,6 +9,7 @@ import './styles/layout.css';
 import './styles/components.css';
 import './styles/pages.css';
 import './styles/studio-landing.css';
+import './styles/dark-mode.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

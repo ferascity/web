@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { base, baseSepolia } from 'viem/chains';
 import { STOCKS_ENABLED } from './arenaMode';
 import { CONFIG } from './config';
+import { useTheme } from './theme';
 
 // Detect browser Solana wallets (Phantom, Backpack, Solflare) alongside the
 // Privy embedded wallet. Auto-connect is quiet on modern wallet-standard
@@ -35,6 +36,8 @@ interface FerasPrivyProviderProps {
  * Devnet market program the backend expects.
  */
 export function FerasPrivyProvider({ children }: FerasPrivyProviderProps) {
+  const { theme } = useTheme();
+
   return (
     <PrivyProvider
       appId={CONFIG.privyAppId}
@@ -42,8 +45,8 @@ export function FerasPrivyProvider({ children }: FerasPrivyProviderProps) {
       config={{
         loginMethods: ['email', 'google', 'wallet'],
         appearance: {
-          theme: 'light',
-          accentColor: '#121210',
+          theme,
+          accentColor: theme === 'dark' ? '#f4f3ee' : '#121210',
           logo: '/logo.png',
           walletChainType: STOCKS_ENABLED ? 'ethereum-and-solana' : 'solana-only',
           landingHeader: 'Enter the arena',

@@ -82,3 +82,45 @@
     --gutter: 14px;
   }
 }
+
+/* ── Modern Architectural Obsidian Dark Mode ─────────────────── */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Deep Warm Obsidian & Carbon Surfaces */
+  --bg: #0a0a09;
+  --bg-soft: #111110;
+  --surface: #141412;
+  --surface-2: #1b1b19;
+  --surface-3: #232320;
+  --surface-4: #2d2c28;
+  --surface-hover: #21211e;
+
+  /* Crisp Stone Hairlines */
+  --line: rgba(244, 243, 238, 0.085);
+  --line-strong: rgba(244, 243, 238, 0.16);
+  --line-bright: rgba(244, 243, 238, 0.28);
+
+  /* Warm Bone Ivory Type */
+  --text: #f4f3ee;
+  --text-secondary: #a7a59d;
+  --text-tertiary: #797770;
+  --text-faint: rgba(244, 243, 238, 0.3);
+
+  /* Brand & Accents (Luminous Felt Crimson · Ivory · Obsidian) */
+  --emerald: #e12d39;
+  --emerald-bright: #f24350;
+  --emerald-soft: rgba(225, 45, 57, 0.14);
+  --emerald-line: rgba(225, 45, 57, 0.34);
+  --cyan: #f4f3ee;
+  --cyan-bright: #ffffff;
+  --cyan-soft: rgba(244, 243, 238, 0.09);
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, 0.14);
+  --amber: #fbbf24;
+
+  /* Elevation */
+  --shadow-card: 0 28px 64px -28px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-float: 0 24px 54px -20px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --glow-emerald: 0 0 0 1px rgba(225, 45, 57, 0.28), 0 20px 52px -22px rgba(225, 45, 57, 0.32);
+}
