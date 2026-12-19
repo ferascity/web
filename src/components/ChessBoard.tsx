@@ -90,7 +90,7 @@ export function ChessBoard({ fen, lastMove = null, inCheck = false }: ChessBoard
                 {row === 7 ? <span className="coord file">{file}</span> : null}
                 {piece ? (
                   <img
-                    className="piece"
+                    className={`piece piece-${piece.color === 'b' ? 'black' : 'white'}`}
                     src={`/chess/${piece.color}${piece.type}.png`}
                     alt=""
                     draggable={false}

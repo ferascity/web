@@ -264,40 +264,54 @@
 
 :root[data-theme='dark'] .board-frame {
   background: #141412;
-  border-color: rgba(244, 243, 238, 0.1);
-  box-shadow: 0 28px 64px -26px rgba(0, 0, 0, 0.8);
+  border-color: rgba(244, 243, 238, 0.12);
+  box-shadow:
+    0 28px 64px -26px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 :root[data-theme='dark'] .board {
-  border-color: rgba(244, 243, 238, 0.12);
+  border-color: rgba(244, 243, 238, 0.14);
 }
 
 :root[data-theme='dark'] .square.light {
-  background: #52514b;
+  background: #67655d;
 }
 
 :root[data-theme='dark'] .square.dark {
-  background: #2c2b28;
+  background: #363531;
 }
 
 :root[data-theme='dark'] .square.light .coord {
-  color: rgba(244, 243, 238, 0.55);
+  color: rgba(244, 243, 238, 0.72);
 }
 
 :root[data-theme='dark'] .square.dark .coord {
-  color: rgba(244, 243, 238, 0.42);
+  color: rgba(244, 243, 238, 0.52);
 }
 
 :root[data-theme='dark'] .square.last::after {
-  background: rgba(225, 45, 57, 0.34);
+  background: rgba(225, 45, 57, 0.3);
 }
 
 :root[data-theme='dark'] .square.check::after {
-  background: radial-gradient(circle, rgba(239, 68, 68, 0.72), rgba(239, 68, 68, 0.18));
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.76), rgba(239, 68, 68, 0.18));
 }
 
 :root[data-theme='dark'] .piece {
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.52));
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.56));
+}
+
+:root[data-theme='dark'] .piece-white {
+  filter: brightness(1.04) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.58));
+}
+
+:root[data-theme='dark'] .piece-black {
+  filter:
+    brightness(1.48)
+    contrast(1.06)
+    drop-shadow(0 0 1.25px rgba(244, 243, 238, 0.58))
+    drop-shadow(0 3px 6px rgba(0, 0, 0, 0.68));
 }
 
 :root[data-theme='dark'] .board-empty {
