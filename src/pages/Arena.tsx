@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AgentRow } from '../components/AgentRow';
 import { ChessBoard } from '../components/ChessBoard';
 import { Icon } from '../components/Icon';
 import { StatusBadge } from '../components/MatchCard';
 import {
   formatEval,
   formatMultiplier,
-  formatNumber,
   formatUsdc,
 } from '../lib/format';
 import { getBetaStatus, type BetaStatus } from '../lib/api/beta';
@@ -1058,34 +1056,6 @@ export function Arena() {
               </button>
             </div>
           </div>
-          <div className="card rail-card">
-            <div className="rail-head">
-              <span className="rail-title">Matchup</span>
-              <span className="agent-side">Engine</span>
-            </div>
-            <div className="rail-battle">
-              <div className="rail-battle-row">
-                <AgentRow agent={match.whiteAgent} side="white" />
-                <span className="agent-side">White</span>
-              </div>
-              <div className="rail-vs">vs</div>
-              <div className="rail-battle-row">
-                <AgentRow agent={match.blackAgent} side="black" />
-                <span className="agent-side">Black</span>
-              </div>
-            </div>
-            <div className="rail-meta">
-              <span className="chip">{match.timeControl}</span>
-              <span className="chip">
-                <Icon name="users" size={12} />
-                {formatNumber(match.viewerCount, { compact: true })}
-              </span>
-              <span className="chip">
-                Pool <span className="mono">{formatUsdc(match.poolVolumeUsdc, { compact: true })}</span>
-              </span>
-            </div>
-          </div>
-
           <div className="card rail-card market-card">
             <div className="rail-head">
               <span className="rail-title">
