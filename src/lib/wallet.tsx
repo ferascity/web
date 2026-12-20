@@ -26,6 +26,12 @@ import {
 import { createPublicClient, formatEther, http, parseAbi } from 'viem';
 import { base, baseSepolia } from 'viem/chains';
 import { AuthModal } from '../components/AuthModal';
+import {
+  decodeErInstruction,
+  getMagicBlockErConnection,
+  requestInPlayPredictionTx,
+  type ErPredictionReceipt,
+} from './magicblock';
 import { STOCKS_ENABLED, useArenaMode } from './arenaMode';
 import {
   buildLocalPositionInstruction,
@@ -82,6 +88,11 @@ interface WalletContextValue {
   signMessage: (message: string) => Promise<string>;
   topUpTestCredit: (usdc: number) => Promise<BetaSwapResult>;
   payDeployFee: (amountSol: number) => Promise<string>;
+  placeInPlayPrediction: (params: {
+    matchId: string;
+    outcome: 'WHITE' | 'DRAW' | 'BLACK';
+    amountUsdc: number;
+  }) => Promise<ErPredictionReceipt>;
 }
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -847,6 +858,66 @@ export function WalletProvider({ children }: WalletProviderProps) {
     [solanaAddress, solanaWallet, signTransaction, instantBet],
   );
 
+  const placeInPlayPrediction = useCallback(
+    async ({
+      matchId,
+      outcome,
+      amountUsdc,
+    }: {
+      matchId: string;
+      outcome: 'WHITE' | 'DRAW' | 'BLACK';
+      amountUsdc: number;
+    }): Promise<ErPredictionReceipt> => {
+      if (!solanaAddress || !solanaWallet) {
+        throw new Error('Sign in with a Solana wallet to submit a live in-play prediction.');
+      }
+      const prepared = await requestInPlayPredictionTx({
+        matchId,
+        predictor: solanaAddress,
+        outcome,
+        amountUsdc,
+      });
+      const erConn = getMagicBlockErConnection(prepared.erRpcUrl);
+      const latest = await erConn.getLatestBlockhash('confirmed');
+      const tx = new Transaction();
+      tx.feePayer = new PublicKey(solanaAddress);
+      tx.recentBlockhash = latest.blockhash;
+      tx.add(decodeErInstruction(prepared.instruction));
+
+      const serialized = tx.serialize({
+        requireAllSignatures: false,
+        verifySignatures: false,
+      });
+      const { signedTransaction } = await signTransaction({
+        transaction: new Uint8Array(serialized),
+        wallet: solanaWallet,
+        chain: 'solana:devnet',
+        options: {
+          uiOptions: { showWalletUIs: !instantBet },
+        },
+      });
+
+      const sendStart = performance.now();
+      const signature = await erConn.sendRawTransaction(
+        new Uint8Array(signedTransaction),
+        { skipPreflight: true, maxRetries: 2 },
+      );
+      await erConn.confirmTransaction({ signature, ...latest }, 'confirmed');
+      const latencyMs = Math.max(1, Math.round(performance.now() - sendStart));
+
+      return {
+        signature,
+        latencyMs,
+        erRpcUrl: prepared.erRpcUrl,
+        liveArenaAddress: prepared.liveArenaAddress,
+        predictionAddress: prepared.predictionAddress,
+        outcome,
+        amountUsdc,
+      };
+    },
+    [solanaAddress, solanaWallet, signTransaction, instantBet],
+  );
+
   const email = user?.email?.address ?? user?.google?.email ?? null;
   const userLabel = email ?? (address ? shortAddress(address, 6) : null);
 
@@ -884,6 +955,7 @@ export function WalletProvider({ children }: WalletProviderProps) {
     signMessage,
     topUpTestCredit,
     payDeployFee,
+    placeInPlayPrediction,
   };
 
   return (

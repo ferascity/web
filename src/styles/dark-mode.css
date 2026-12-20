@@ -1137,3 +1137,10 @@
   background: #141412;
   border-color: rgba(244, 243, 238, 0.12);
 }
+
+/* ── MagicBlock Ephemeral Rollup Card (Dark) ────────────────── */
+
+:root[data-theme='dark'] .er-stat {
+  background: #1a1a18;
+  border-color: rgba(244, 243, 238, 0.09);
+}
