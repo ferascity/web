@@ -163,9 +163,6 @@ export function Arena() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [outcome, setOutcome] = useState<MarketOutcome>('WHITE');
   const [erSnapshot, setErSnapshot] = useState<ErArenaSnapshot | null>(null);
-  const [erOutcome, setErOutcome] = useState<MarketOutcome>('WHITE');
-  const [erPending, setErPending] = useState(false);
-  const [erError, setErError] = useState<string | null>(null);
   const [erReceipt, setErReceipt] = useState<ErPredictionReceipt | null>(null);
   const [amount, setAmount] = useState('5');
   const [pending, setPending] = useState(false);
@@ -571,15 +568,59 @@ export function Arena() {
     !pending &&
     !balancePending;
 
+  const erLiveMode =
+    !isStocks &&
+    !marketSettled &&
+    !marketCancelled &&
+    (match.status === 'LIVE' || marketLocked || Boolean(erSnapshot?.delegated));
+  const canInteract = tradable || erLiveMode;
+
+  const erMultiplierFor = (side: MarketOutcome): number =>
+    side === 'WHITE'
+      ? erSnapshot?.liveOdds.white ?? whiteOdds.fairMultiplier
+      : side === 'DRAW'
+        ? erSnapshot?.liveOdds.draw ?? drawOdds.fairMultiplier
+        : erSnapshot?.liveOdds.black ?? blackOdds.fairMultiplier;
+
+  const activeErPoolUsdc = (erSnapshot?.state?.totalPoolUnits ?? 0) / 1_000_000;
+  const activeErPly = erSnapshot?.state?.ply ?? match.currentPly;
+
   const handleSubmit = async () => {
+    setSubmitError(null);
+    setReceipt(null);
+    setErReceipt(null);
     if (!authenticated) {
       login();
       return;
     }
+    if (erLiveMode) {
+      if (!validStake) return;
+      setPending(true);
+      try {
+        const rec = await placeInPlayPrediction({
+          matchId: match.id,
+          outcome,
+          amountUsdc: Number(stake.toFixed(2)),
+        });
+        setErReceipt(rec);
+        fetchErArenaSnapshot(match.id)
+          .then((snap) => {
+            if (snap) setErSnapshot(snap);
+          })
+          .catch(() => {});
+      } catch (error) {
+        setSubmitError(
+          error instanceof Error
+            ? error.message
+            : 'Could not submit MagicBlock ER prediction.',
+        );
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
     if (!canSubmit) return;
 
-    setSubmitError(null);
-    setReceipt(null);
     setPending(true);
 
     const draft: PositionDraft = {
@@ -630,21 +671,23 @@ export function Arena() {
     }
   };
 
-  let ctaLabel = 'Place position';
-  if (!authenticated) ctaLabel = 'Sign in to take a position';
+  let ctaLabel = 'Predict';
+  if (!authenticated) ctaLabel = erLiveMode ? 'Sign in for 0-gas ER prediction' : 'Sign in to predict';
   else if (!address) ctaLabel = 'Preparing wallet…';
   else if (marketCancelled) {
     ctaLabel = 'Market cancelled';
   } else if (marketSettled) {
     ctaLabel = 'Market settled';
-  } else if (marketLocked) {
-    ctaLabel = 'Market locked · match in play';
+  } else if (erLiveMode) {
+    if (!validStake) ctaLabel = 'Enter a stake';
+    else if (pending) ctaLabel = 'Confirming on ER…';
+    else ctaLabel = `⚡ Predict ${outcomeShortName(match, outcome)} · 0 Gas`;
   } else if (balancePending) ctaLabel = 'Checking balance…';
   else if (!validStake) ctaLabel = 'Enter a stake';
   else if (insufficient) {
     if (!isStocks && betaLoading) ctaLabel = 'Checking top-up options…';
     else if (canTopUp) {
-      ctaLabel = `Take ${outcomeLabel(outcome)} · ${formatUsdc(topUpUsdc)} ≈ ${topUpSol.toFixed(3)} SOL`;
+      ctaLabel = `Predict ${outcomeLabel(outcome)} · ${formatUsdc(topUpUsdc)} ≈ ${topUpSol.toFixed(3)} SOL`;
     } else ctaLabel = isStocks ? `Insufficient ${chainLabel} USDC` : 'Insufficient Devnet USDC';
   } else if (pending) {
     ctaLabel =
@@ -653,17 +696,20 @@ export function Arena() {
           ? 'Topping up USDC…'
           : 'Confirm top-up in wallet…'
         : instantBet && isEmbeddedWallet
-          ? 'Placing position…'
-          : 'Confirm position in wallet…';
-  } else ctaLabel = instantBet && isEmbeddedWallet ? `⚡ Take ${outcomeLabel(outcome)}` : `Take ${outcomeLabel(outcome)}`;
+          ? 'Submitting prediction…'
+          : 'Confirm prediction in wallet…';
+  } else ctaLabel = instantBet && isEmbeddedWallet ? `⚡ Predict ${outcomeLabel(outcome)}` : `Predict ${outcomeLabel(outcome)}`;
 
-  const ctaDisabled = pending || (authenticated && !canSubmit);
+  const ctaDisabled = pending || (authenticated && (erLiveMode ? !validStake : !canSubmit));
 
   let marketBadgeLabel = 'Open';
   if (marketCancelled) marketBadgeLabel = 'Cancelled';
   else if (marketSettled) marketBadgeLabel = 'Settled';
-  else if (marketLocked) marketBadgeLabel = 'Locked';
-  else if (msUntilLock != null && msUntilLock > 0) {
+  else if (erLiveMode) {
+    marketBadgeLabel = erSnapshot?.lastMoveTx
+      ? `⚡ ER · ${erSnapshot.lastMoveTx.latencyMs}ms · 0 Gas`
+      : '⚡ ER Live · 0 Gas';
+  } else if (msUntilLock != null && msUntilLock > 0) {
     marketBadgeLabel = `Open · ${formatCountdown(msUntilLock)}`;
   }
 
@@ -855,11 +901,15 @@ export function Arena() {
           <div className="arena-dock-top">
             <div className="arena-dock-pool">
               <span className="badge soft arena-dock-status">
-                <span className={`dot${tradable ? ' live' : ''}`} />
+                <span className={`dot${canInteract ? ' live' : ''}`} />
                 {marketBadgeLabel}
               </span>
               <span className="mono arena-dock-vol">
-                {pool.totalUsdc > 0 ? formatUsdc(pool.totalUsdc, { compact: true }) : 'Open pool'}
+                {erLiveMode
+                  ? `Ply ${activeErPly}${activeErPoolUsdc > 0 ? ` · ${formatUsdc(activeErPoolUsdc, { compact: true })}` : ''}`
+                  : pool.totalUsdc > 0
+                    ? formatUsdc(pool.totalUsdc, { compact: true })
+                    : 'Open pool'}
               </span>
             </div>
             <button
@@ -899,18 +949,20 @@ export function Arena() {
           <div className="arena-dock-outcomes">
             {(['WHITE', 'DRAW', 'BLACK'] as MarketOutcome[]).map((value) => {
               const info = oddsByOutcome[value];
-              const multText = info.currentMultiplier
-                ? formatMultiplier(info.currentMultiplier)
-                : info.hasPoolLiquidity
-                  ? 'Open'
-                  : `~${formatMultiplier(info.fairMultiplier)}`;
+              const multText = erLiveMode
+                ? formatMultiplier(erMultiplierFor(value))
+                : info.currentMultiplier
+                  ? formatMultiplier(info.currentMultiplier)
+                  : info.hasPoolLiquidity
+                    ? 'Open'
+                    : `~${formatMultiplier(info.fairMultiplier)}`;
               return (
                 <button
                   key={value}
                   type="button"
                   className={`outcome-btn arena-dock-outcome${outcome === value ? ' selected' : ''}`}
                   onClick={() => setOutcome(value)}
-                  disabled={!tradable || pending}
+                  disabled={!canInteract || pending}
                 >
                   <span className="outcome-label">{outcomeShortName(match, value)}</span>
                   <span className="outcome-mult">{multText}</span>
@@ -927,7 +979,7 @@ export function Arena() {
                   type="button"
                   className={`quick-chip arena-dock-chip${Number.isFinite(stake) && Math.abs(stake - value) < 0.001 ? ' active' : ''}`}
                   onClick={() => setAmount(String(value))}
-                  disabled={!tradable || pending}
+                  disabled={!canInteract || pending}
                 >
                   ${value}
                 </button>
@@ -936,7 +988,7 @@ export function Arena() {
                 type="button"
                 className="quick-chip arena-dock-chip"
                 onClick={() => setMobileSheetOpen(true)}
-                aria-label="Custom stake and market details"
+                aria-label="Custom stake and prediction details"
                 title="Custom stake & details"
               >
                 ···
@@ -952,11 +1004,15 @@ export function Arena() {
               <span>
                 {!authenticated
                   ? 'Sign in'
-                  : !tradable
+                  : !canInteract
                     ? marketBadgeLabel
                     : pending
-                      ? 'Placing…'
-                      : `${instantBet && isEmbeddedWallet ? '⚡ ' : ''}${outcomeLabel(outcome)} · $${amount || '0'}`}
+                      ? erLiveMode
+                        ? 'ER…'
+                        : 'Placing…'
+                      : erLiveMode
+                        ? `⚡ ${outcomeLabel(outcome)} · 0 Gas`
+                        : `${instantBet && isEmbeddedWallet ? '⚡ ' : ''}${outcomeLabel(outcome)} · $${amount || '0'}`}
               </span>
             </button>
           </div>
@@ -966,10 +1022,15 @@ export function Arena() {
               <Icon name="alert" size={12} />
               <span>{submitError}</span>
             </div>
+          ) : erReceipt ? (
+            <div className="arena-dock-toast success" role="status">
+              <Icon name="check" size={12} />
+              <span>Confirmed on ER in {erReceipt.latencyMs}ms (0 gas)</span>
+            </div>
           ) : receipt ? (
             <div className="arena-dock-toast success" role="status">
               <Icon name="check" size={12} />
-              <span>Position placed on Solana!</span>
+              <span>Prediction placed on Solana!</span>
             </div>
           ) : null}
         </div>
@@ -1025,135 +1086,11 @@ export function Arena() {
             </div>
           </div>
 
-          {!isStocks ? (
-            <div className="card rail-card er-card">
-              <div className="rail-head">
-                <span className="rail-title">MagicBlock ER · Live In-Play</span>
-                <span className="badge soft">
-                  <span className={`dot${erSnapshot?.delegated || match.status === 'LIVE' ? ' live' : ''}`} />
-                  {erSnapshot?.delegated
-                    ? `ER Live · ${erSnapshot.lastMoveTx?.latencyMs ?? 28}ms`
-                    : match.status === 'LIVE'
-                      ? 'ER Ready · 0 Gas'
-                      : 'Ephemeral Rollup'}
-                </span>
-              </div>
-
-              <div className="er-telemetry-grid">
-                <div className="er-stat">
-                  <span>On-chain moves</span>
-                  <strong className="mono">
-                    Ply {erSnapshot?.state?.ply ?? match.currentPly}
-                  </strong>
-                </div>
-                <div className="er-stat">
-                  <span>Execution</span>
-                  <strong className="mono">
-                    {erSnapshot?.lastMoveTx ? `${erSnapshot.lastMoveTx.latencyMs}ms · 0 SOL` : '<50ms · 0 SOL'}
-                  </strong>
-                </div>
-                <div className="er-stat">
-                  <span>In-play pool</span>
-                  <strong className="mono">
-                    {formatUsdc((erSnapshot?.state?.totalPoolUnits ?? 0) / 1_000_000, { compact: true })}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="er-outcome-row">
-                {(['WHITE', 'DRAW', 'BLACK'] as MarketOutcome[]).map((side) => {
-                  const mult =
-                    side === 'WHITE'
-                      ? erSnapshot?.liveOdds.white ?? whiteOdds.fairMultiplier
-                      : side === 'DRAW'
-                        ? erSnapshot?.liveOdds.draw ?? drawOdds.fairMultiplier
-                        : erSnapshot?.liveOdds.black ?? blackOdds.fairMultiplier;
-                  return (
-                    <button
-                      key={side}
-                      type="button"
-                      className={`outcome-btn er-outcome-btn${erOutcome === side ? ' selected' : ''}`}
-                      onClick={() => setErOutcome(side)}
-                      disabled={erPending || match.status === 'COMPLETED'}
-                    >
-                      <span className="outcome-label">{outcomeShortName(match, side)}</span>
-                      <span className="outcome-mult">{formatMultiplier(mult)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-primary btn-block er-submit-btn"
-                disabled={erPending || match.status === 'COMPLETED' || !validStake}
-                onClick={async () => {
-                  if (!authenticated) {
-                    login();
-                    return;
-                  }
-                  setErError(null);
-                  setErReceipt(null);
-                  setErPending(true);
-                  try {
-                    const rec = await placeInPlayPrediction({
-                      matchId: match.id,
-                      outcome: erOutcome,
-                      amountUsdc: stake,
-                    });
-                    setErReceipt(rec);
-                    fetchErArenaSnapshot(match.id)
-                      .then((snap) => {
-                        if (snap) setErSnapshot(snap);
-                      })
-                      .catch(() => {});
-                  } catch (err) {
-                    setErError(
-                      err instanceof Error
-                        ? err.message
-                        : 'Could not submit Ephemeral Rollup prediction.',
-                    );
-                  } finally {
-                    setErPending(false);
-                  }
-                }}
-              >
-                {erPending ? (
-                  <>
-                    <span className="spinner" />
-                    Confirming on ER…
-                  </>
-                ) : !authenticated ? (
-                  'Sign in for 0-gas in-play prediction'
-                ) : match.status === 'COMPLETED' ? (
-                  'Match committed to Solana L1'
-                ) : (
-                  `Predict ${outcomeShortName(match, erOutcome)} In-Play · 0 Gas`
-                )}
-              </button>
-
-              {erError ? <div className="notice error">{erError}</div> : null}
-              {erReceipt ? (
-                <div className="notice success er-receipt">
-                  <span>
-                    Confirmed on MagicBlock ER in <strong>{erReceipt.latencyMs}ms</strong> (0 SOL gas)
-                  </span>
-                  <a
-                    href={formatErExplorerUrl(erReceipt.signature, erReceipt.erRpcUrl)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mono"
-                  >
-                    View ER tx ↗
-                  </a>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
           <div className="card rail-card market-card">
             <div className="rail-head">
-              <span className="rail-title">Prediction Market</span>
+              <span className="rail-title">
+                {erLiveMode ? 'MagicBlock ER · In-Play' : 'Prediction'}
+              </span>
               <div className="market-head-right">
                 {authenticated && isEmbeddedWallet ? (
                   <button
@@ -1171,7 +1108,7 @@ export function Arena() {
                   </button>
                 ) : null}
                 <span className="badge soft">
-                  <span className={`dot${tradable ? ' live' : ''}`} />
+                  <span className={`dot${canInteract ? ' live' : ''}`} />
                   {marketBadgeLabel}
                 </span>
               </div>
@@ -1180,11 +1117,15 @@ export function Arena() {
             <div className="pool-bar-wrap">
               <div className="pool-bar-meta">
                 <span>
-                  {pool.totalUsdc > 0
-                    ? `Pool ${formatUsdc(pool.totalUsdc)}`
-                    : 'Opening pool · Be first'}
+                  {erLiveMode
+                    ? `On-chain Ply ${activeErPly} · Pool ${formatUsdc(activeErPoolUsdc > 0 ? activeErPoolUsdc : pool.totalUsdc, { compact: true })}`
+                    : pool.totalUsdc > 0
+                      ? `Pool ${formatUsdc(pool.totalUsdc)}`
+                      : 'Opening pool · Be first'}
                 </span>
-                <span className="pool-bar-fee">{quote.feePct}% fee</span>
+                <span className="pool-bar-fee">
+                  {erLiveMode ? '0 SOL gas · <50ms' : `${quote.feePct}% fee`}
+                </span>
               </div>
               <div
                 className="pool-bar-track"
@@ -1218,21 +1159,25 @@ export function Arena() {
             <div className="outcome-grid">
               {(['WHITE', 'DRAW', 'BLACK'] as MarketOutcome[]).map((value) => {
                 const info = oddsByOutcome[value];
-                const multText = info.currentMultiplier
-                  ? formatMultiplier(info.currentMultiplier)
+                const multText = erLiveMode
+                  ? formatMultiplier(erMultiplierFor(value))
+                  : info.currentMultiplier
+                    ? formatMultiplier(info.currentMultiplier)
+                    : info.hasPoolLiquidity
+                      ? 'Open'
+                      : `~${formatMultiplier(info.fairMultiplier)}`;
+                const subText = erLiveMode
+                  ? `ER · Ply ${activeErPly}`
                   : info.hasPoolLiquidity
-                    ? 'Open'
-                    : `~${formatMultiplier(info.fairMultiplier)}`;
-                const subText = info.hasPoolLiquidity
-                  ? `${Math.round(info.poolSharePct ?? 0)}% · ${formatUsdc(info.sideUsdc, { compact: true })}`
-                  : `${info.fairPct}% fair`;
+                    ? `${Math.round(info.poolSharePct ?? 0)}% · ${formatUsdc(info.sideUsdc, { compact: true })}`
+                    : `${info.fairPct}% fair`;
                 return (
                   <button
                     key={value}
                     type="button"
                     className={`outcome-btn${outcome === value ? ' selected' : ''}`}
                     onClick={() => setOutcome(value)}
-                    disabled={!tradable || pending}
+                    disabled={!canInteract || pending}
                   >
                     <span className="outcome-label">{outcomeShortName(match, value)}</span>
                     <span className="outcome-mult">{multText}</span>
@@ -1260,7 +1205,7 @@ export function Arena() {
                     autoComplete="off"
                     value={amount}
                     onChange={(event) => setAmount(event.target.value)}
-                    disabled={!tradable || pending}
+                    disabled={!canInteract || pending}
                   />
                   <span className="amount-suffix">USDC</span>
                 </div>
@@ -1273,7 +1218,7 @@ export function Arena() {
                     type="button"
                     className={`quick-chip${Number.isFinite(stake) && Math.abs(stake - value) < 0.001 ? ' active' : ''}`}
                     onClick={() => setAmount(String(value))}
-                    disabled={!tradable || pending}
+                    disabled={!canInteract || pending}
                   >
                     ${value}
                   </button>
@@ -1286,7 +1231,7 @@ export function Arena() {
                       const maxVal = Math.floor(activeUsdcBalance * 100) / 100;
                       setAmount(String(maxVal));
                     }}
-                    disabled={!tradable || pending}
+                    disabled={!canInteract || pending}
                   >
                     Max
                   </button>
@@ -1295,9 +1240,11 @@ export function Arena() {
 
               <div className="market-summary">
                 <div className="summary-row">
-                  <span>Projected odds</span>
+                  <span>{erLiveMode ? 'Live ER odds' : 'Projected odds'}</span>
                   <strong>
-                    {validStake ? (
+                    {erLiveMode ? (
+                      formatMultiplier(erMultiplierFor(outcome))
+                    ) : validStake ? (
                       quote.currentMultiplier &&
                       Math.abs(quote.currentMultiplier - quote.projectedMultiplier) >= 0.02 ? (
                         <span className="summary-shift">
@@ -1315,23 +1262,23 @@ export function Arena() {
                     )}
                   </strong>
                 </div>
-                <div className="summary-row">
-                  <span>Pool share after prediction</span>
-                  <strong>{validStake ? `${quote.projectedSharePct.toFixed(1)}%` : '—'}</strong>
-                </div>
                 <div className="summary-row total">
                   <span>Est. payout</span>
                   <strong>
                     {validStake ? (
-                      <>
-                        {formatUsdc(estimatedReturn)}
-                        {quote.estimatedProfitUsdc > 0.01 ? (
-                          <span className="summary-profit">
-                            {' '}
-                            (+{formatUsdc(quote.estimatedProfitUsdc)})
-                          </span>
-                        ) : null}
-                      </>
+                      erLiveMode ? (
+                        formatUsdc(stake * erMultiplierFor(outcome))
+                      ) : (
+                        <>
+                          {formatUsdc(estimatedReturn)}
+                          {quote.estimatedProfitUsdc > 0.01 ? (
+                            <span className="summary-profit">
+                              {' '}
+                              (+{formatUsdc(quote.estimatedProfitUsdc)})
+                            </span>
+                          ) : null}
+                        </>
+                      )
                     ) : (
                       '—'
                     )}
@@ -1339,13 +1286,13 @@ export function Arena() {
                 </div>
               </div>
 
-              {validStake && quote.isOpeningPool && tradable ? (
+              {validStake && quote.isOpeningPool && tradable && !erLiveMode ? (
                 <p className="pool-opening-hint">
-                  You’re first in the pool. Payout rises automatically as bets enter the other sides.
+                  You’re first in the pool. Payout rises automatically as predictions enter the other sides.
                 </p>
               ) : null}
 
-              {insufficient ? (
+              {!erLiveMode && insufficient ? (
                 betaLoading ? (
                   <div className="notice">
                     <Icon name="clock" />
@@ -1379,11 +1326,25 @@ export function Arena() {
                 </div>
               ) : null}
 
-              {receipt ? (
+              {erReceipt ? (
+                <div className="notice success er-receipt">
+                  <span>
+                    Confirmed on ER in <strong>{erReceipt.latencyMs}ms</strong> (0 gas)
+                  </span>
+                  <a
+                    className="link mono"
+                    href={formatErExplorerUrl(erReceipt.signature, erReceipt.erRpcUrl)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    ER tx ↗
+                  </a>
+                </div>
+              ) : receipt ? (
                 <div className="notice success">
                   <Icon name="check" />
                   <span>
-                    Position placed.{' '}
+                    Prediction placed.{' '}
                     {receipt.explorerUrl ? (
                       <a
                         className="link"
@@ -1409,8 +1370,9 @@ export function Arena() {
               </button>
 
               <p className="market-note">
-                {chainLabel} parimutuel pool ({quote.feePct}% fee). Winners split the net pool pro-rata
-                when the match settles.
+                {erLiveMode
+                  ? 'MagicBlock Ephemeral Rollup · sub-50ms, 0 SOL gas · commits to Solana L1 on settlement.'
+                  : `${chainLabel} parimutuel pool (${quote.feePct}% fee) · switches to MagicBlock ER in-play when live.`}
               </p>
             </div>
           </div>
